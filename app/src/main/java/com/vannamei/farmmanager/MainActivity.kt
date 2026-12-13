@@ -333,6 +333,23 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
         }
         item {
             if (cycle != null) {
+                val purchased = feedPurchasedKg(cycleLogs)
+                val used = feedUsedKg(cycleLogs)
+                val balance = feedStockKg(cycleLogs)
+                Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Kontrol stok pakan • siklus aktif", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        ReportLine("Pakan masuk / dibeli", "${"%.1f".format(purchased)} kg")
+                        ReportLine("Pakan diaplikasikan", "${"%.1f".format(used)} kg")
+                        HorizontalDivider()
+                        ReportLine("Sisa stok teoritis", "${"%.1f".format(balance)} kg")
+                        Text(if (balance < 0) "PERIKSA: pemakaian melebihi stok masuk sebesar ${"%.1f".format(-balance)} kg. Cek stok awal atau transaksi yang belum dicatat." else "Masukkan stok awal dan setiap pembelian melalui Catatan → Stok Pakan Masuk. Catat setiap pemberian pakan melalui jenis Pakan. Sisa ini belum memperhitungkan susut, tumpah, retur, atau pemakaian di luar tambak.", color = if (balance < 0) Color(0xFF9A5B00) else Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        item {
+            if (cycle != null) {
                 val waterTypes = listOf("DO", "pH", "Suhu", "Salinitas")
                 Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -515,6 +532,9 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text("Ringkasan seluruh tambak", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     ReportLine("Total biaya operasional", "Rp${Rupiah.format(totalCost)}")
+                    ReportLine("Pakan masuk / dibeli", "${"%.1f".format(feedPurchasedKg(logs))} kg")
+                    ReportLine("Pakan diaplikasikan", "${"%.1f".format(feedUsedKg(logs))} kg")
+                    ReportLine("Sisa stok pakan teoritis", "${"%.1f".format(feedStockKg(logs))} kg")
                     ReportLine("Total pendapatan tercatat", "Rp${Rupiah.format(totalRevenue)}")
                     ReportLine("Laba / rugi tercatat", "Rp${Rupiah.format(totalRevenue - totalCost)}")
                     Text("Pendapatan hanya dihitung dari catatan penjualan yang dimasukkan.", color = Muted, fontSize = 11.sp)
@@ -534,6 +554,9 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
                     ReportLine("Total biaya operasional", "Rp${Rupiah.format(pondCost)}")
                     ReportLine("Total pendapatan tercatat", "Rp${Rupiah.format(pondRevenue)}")
                     ReportLine("Laba / rugi tercatat", "Rp${Rupiah.format(pondRevenue - pondCost)}")
+                    ReportLine("Pakan masuk / dibeli", "${"%.1f".format(feedPurchasedKg(pondLogs))} kg")
+                    ReportLine("Pakan diaplikasikan", "${"%.1f".format(feedUsedKg(pondLogs))} kg")
+                    ReportLine("Sisa stok pakan teoritis", "${"%.1f".format(feedStockKg(pondLogs))} kg")
                     pondCycles.forEach { pc ->
                         val pcLogs = logs.filter { it.cycleId == pc.id }
                         val pcCost = operatingCost(pcLogs)
@@ -556,7 +579,9 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
                     Text(c.name, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text("Tebar ${Rupiah.format(c.seed)} ekor • Target ${c.target} g • ${c.status}", color = Muted, fontSize = 12.sp)
                     HorizontalDivider()
-                    ReportLine("Total pakan", "${"%.1f".format(feed)} kg")
+                    ReportLine("Total pakan diaplikasikan", "${"%.1f".format(feed)} kg")
+                    ReportLine("Pakan masuk / dibeli", "${"%.1f".format(feedPurchasedKg(rows))} kg")
+                    ReportLine("Sisa stok pakan teoritis", "${"%.1f".format(feedStockKg(rows))} kg")
                     ReportLine("Total biaya", "Rp${Rupiah.format(cost)}")
                     ReportLine("Total pendapatan", "Rp${Rupiah.format(revenue)}")
                     ReportLine("Laba / rugi tercatat", "Rp${Rupiah.format(revenue - cost)}")
@@ -705,6 +730,6 @@ private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: ()
             Text("Jika harga/kg diisi, omzet panen dihitung otomatis: berat panen × harga/kg. Jangan masukkan omzet yang sama lagi pada catatan Pendapatan.", color = Muted, fontSize = 11.sp)
         }
         InputField("Keterangan (opsional)", note, { note = it })
-        Text("Pakan/anco/panen=kg; biaya=rupiah; sampling=MBW gram; mortalitas=ekor; perlakuan=dosis sesuai catatan produk; DO=mg/L; pH; suhu=°C; salinitas=ppt. Satu nilai per catatan.", color = Muted, fontSize = 11.sp)
+        Text("Pakan, stok masuk, anco, dan panen=kg; biaya=rupiah; sampling=MBW gram; mortalitas=ekor; perlakuan=dosis sesuai catatan produk; DO=mg/L; pH; suhu=°C; salinitas=ppt. Untuk stok awal, pilih Stok Pakan Masuk dan isi supplier/keterangan “Stok awal”.", color = Muted, fontSize = 11.sp)
     }
 }
