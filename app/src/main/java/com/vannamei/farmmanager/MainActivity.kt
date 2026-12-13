@@ -5,6 +5,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
+import android.util.Base64
+import org.json.JSONObject
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -37,6 +39,27 @@ private val Rupiah = NumberFormat.getNumberInstance(Locale("id", "ID"))
 data class Pond(val id: Long, val name: String, val area: Double, val location: String)
 data class Cycle(val id: Long, val pondId: Long, val name: String, val start: String, val seed: Long, val target: Double, val status: String)
 data class FarmLog(val id: Long, val cycleId: Long, val type: String, val date: String, val value: Double, val note: String)
+private data class HarvestDetail(val mbw: Double?, val grade: String, val pricePerKg: Double?, val note: String)
+
+private fun encodeHarvestNote(mbw: Double?, grade: String, price: Double?, note: String): String {
+    val json = JSONObject().put("mbw", mbw ?: JSONObject.NULL).put("grade", grade).put("price", price ?: JSONObject.NULL).put("note", note)
+    return "@PANEN1:" + Base64.encodeToString(json.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+}
+
+private fun decodeHarvestNote(raw: String): HarvestDetail? = runCatching {
+    if (!raw.startsWith("@PANEN1:")) return null
+    val json = JSONObject(String(Base64.decode(raw.removePrefix("@PANEN1:"), Base64.DEFAULT), Charsets.UTF_8))
+    HarvestDetail(if (json.isNull("mbw")) null else json.getDouble("mbw"), json.optString("grade"), if (json.isNull("price")) null else json.getDouble("price"), json.optString("note"))
+}.getOrNull()
+
+private fun revenueForLogs(rows: List<FarmLog>): Double {
+    val manual = rows.filter { it.type.startsWith("Pendapatan") }.sumOf { it.value }
+    val harvestSales = rows.filter { it.type.startsWith("Panen") }.sumOf { log ->
+        val detail = decodeHarvestNote(log.note)
+        log.value * (detail?.pricePerKg ?: 0.0)
+    }
+    return manual + harvestSales
+}
 
 class FarmDb(context: Context) : SQLiteOpenHelper(context, "vannamei_farm.db", null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -452,7 +475,7 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
         item { Text("Laporan", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Bold); Text("Rekap berdasarkan catatan yang sudah dimasukkan.", color = Muted, fontSize = 12.sp) }
         item {
             val totalCost = logs.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
-            val totalRevenue = logs.filter { it.type.startsWith("Pendapatan") }.sumOf { it.value }
+            val totalRevenue = revenueForLogs(logs)
             Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text("Ringkasan seluruh tambak", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -468,7 +491,7 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
             val pondCycleIds = pondCycles.map { it.id }.toSet()
             val pondLogs = logs.filter { it.cycleId in pondCycleIds }
             val pondCost = pondLogs.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
-            val pondRevenue = pondLogs.filter { it.type.startsWith("Pendapatan") }.sumOf { it.value }
+            val pondRevenue = revenueForLogs(pondLogs)
             Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text("Rekap ${pond.name}", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -488,7 +511,7 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
             val rows = logs.filter { it.cycleId == c.id }
             val feed = rows.filter { it.type == "Pakan" }.sumOf { it.value }
             val cost = rows.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
-            val revenue = rows.filter { it.type.startsWith("Pendapatan") }.sumOf { it.value }
+            val revenue = revenueForLogs(rows)
             val harvest = rows.filter { it.type.startsWith("Panen") }.sumOf { it.value }
             val mortality = rows.filter { it.type == "Mortalitas" }.sumOf { it.value }
             val sample = rows.filter { it.type == "Sampling" }.maxByOrNull { it.date }
@@ -503,6 +526,14 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
                     ReportLine("Total pendapatan", "Rp${Rupiah.format(revenue)}")
                     ReportLine("Laba / rugi tercatat", "Rp${Rupiah.format(revenue - cost)}")
                     ReportLine("Total panen tercatat", "${"%.1f".format(harvest)} kg")
+                    val harvestEntries = rows.filter { it.type.startsWith("Panen") }.sortedBy { it.date }
+                    val detailedHarvests = harvestEntries.mapNotNull { log -> decodeHarvestNote(log.note)?.let { log to it } }
+                    ReportLine("Status laporan panen", if (harvestEntries.any { it.type == "Panen Akhir" }) "Final • panen akhir tercatat" else "Sementara • siklus/panen parsial")
+                    detailedHarvests.forEach { (log, detail) ->
+                        val sale = detail.pricePerKg?.let { " • Rp${Rupiah.format(it)}/kg • omzet Rp${Rupiah.format(log.value * it)}" } ?: " • harga jual belum diisi"
+                        val info = listOfNotNull(detail.mbw?.let { "MBW ${"%.2f".format(it)} g" }, detail.grade.takeIf { it.isNotBlank() }?.let { "Grade $it" }).joinToString(" • ")
+                        ReportLine("${log.date} • ${log.type}", "${"%.1f".format(log.value)} kg${if (info.isNotBlank()) " • $info" else ""}$sale")
+                    }
                     ReportLine("Mortalitas tercatat", "${Rupiah.format(mortality)} ekor")
                     ReportLine("Sampling terakhir", sample?.let { "${it.value} g • ${it.date}" } ?: "Belum ada")
                     ReportLine("ADG dua sampling terakhir", metrics.adgGramPerDay?.let { "${"%.3f".format(it)} g/hari" } ?: "Perlu 2 sampling berbeda tanggal")
@@ -525,7 +556,7 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
             }
         }
         if (cycles.isEmpty()) item { EmptyCard("Belum ada laporan", "Laporan akan muncul setelah Anda membuat siklus.") }
-        item { Text("Catatan: HPP per kg = total biaya operasional siklus ÷ total kg panen. Harga impas minimal per kg sama dengan HPP; laba/rugi per kg = (pendapatan penjualan − total biaya) ÷ kg panen. Jika panen masih parsial, HPP dan laba/rugi per kg masih sementara dan akan berubah saat biaya atau hasil panen diperbarui. SR, FCR, ADG, dan biomassa adalah estimasi dari catatan yang tersedia.", color = Muted, fontSize = 11.sp) }
+        item { Text("Catatan: HPP per kg = total biaya operasional siklus ÷ total kg panen. Pendapatan panen dihitung otomatis dari berat × harga/kg bila harga diisi pada catatan panen; pendapatan manual tetap dapat dicatat terpisah. Jangan mencatat omzet yang sama dua kali. Laporan tetap sementara sampai panen akhir dicatat. SR, FCR, ADG, dan biomassa adalah estimasi dari catatan yang tersedia.", color = Muted, fontSize = 11.sp) }
     }
 }
 
@@ -601,14 +632,28 @@ private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: ()
     var expanded by remember { mutableStateOf(false) }
     var date by remember(initial?.id) { mutableStateOf(initial?.date ?: LocalDate.now().toString()) }
     var value by remember(initial?.id) { mutableStateOf(initial?.value?.toString() ?: "") }
-    var note by remember(initial?.id) { mutableStateOf(initial?.note ?: "") }
-    FormDialog(if (initial == null) "Catatan • $cycleName" else "Edit catatan • $cycleName", onDismiss, { onSave(type, date, value.toDoubleOrNull() ?: 0.0, note.trim()) }, runCatching { LocalDate.parse(date) }.isSuccess && (value.toDoubleOrNull() ?: 0.0) > 0) {
+    var note by remember(initial?.id) { mutableStateOf(decodeHarvestNote(initial?.note ?: "")?.note ?: initial?.note ?: "") }
+    var harvestMbw by remember(initial?.id) { mutableStateOf(decodeHarvestNote(initial?.note ?: "")?.mbw?.toString() ?: "") }
+    var harvestGrade by remember(initial?.id) { mutableStateOf(decodeHarvestNote(initial?.note ?: "")?.grade ?: "") }
+    var harvestPrice by remember(initial?.id) { mutableStateOf(decodeHarvestNote(initial?.note ?: "")?.pricePerKg?.toString() ?: "") }
+    val isHarvest = type.startsWith("Panen")
+    val detailValid = (harvestMbw.isBlank() || (harvestMbw.toDoubleOrNull() ?: 0.0) > 0) && (harvestPrice.isBlank() || (harvestPrice.toDoubleOrNull() ?: 0.0) > 0)
+    val storedNote = if (isHarvest && (harvestMbw.isNotBlank() || harvestGrade.isNotBlank() || harvestPrice.isNotBlank())) encodeHarvestNote(harvestMbw.toDoubleOrNull(), harvestGrade.trim(), harvestPrice.toDoubleOrNull(), note.trim()) else note.trim()
+    FormDialog(if (initial == null) "Catatan • $cycleName" else "Edit catatan • $cycleName", onDismiss, { onSave(type, date, value.toDoubleOrNull() ?: 0.0, storedNote) }, runCatching { LocalDate.parse(date) }.isSuccess && (value.toDoubleOrNull() ?: 0.0) > 0 && (!isHarvest || detailValid)) {
         ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
             OutlinedTextField(value = type, onValueChange = {}, readOnly = true, label = { Text("Jenis catatan") }, modifier = Modifier.menuAnchor().fillMaxWidth(), trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
             ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { types.forEach { DropdownMenuItem(text = { Text(it) }, onClick = { type = it; value = ""; expanded = false }) } }
         }
         InputField("Tanggal (YYYY-MM-DD)", date, { date = it })
         InputField("Nilai (${unitFor(type)})", value, { value = it }, true)
+        if (isHarvest) {
+            HorizontalDivider()
+            Text("Detail hasil panen (opsional)", color = Green, fontWeight = FontWeight.Bold)
+            InputField("MBW saat panen (gram)", harvestMbw, { harvestMbw = it }, true)
+            InputField("Ukuran / grade (mis. 50, 60, 80)", harvestGrade, { harvestGrade = it })
+            InputField("Harga jual (Rp/kg)", harvestPrice, { harvestPrice = it }, true)
+            Text("Jika harga/kg diisi, omzet panen dihitung otomatis: berat panen × harga/kg. Jangan masukkan omzet yang sama lagi pada catatan Pendapatan.", color = Muted, fontSize = 11.sp)
+        }
         InputField("Keterangan (opsional)", note, { note = it })
         Text("Pakan/anco/panen=kg; biaya=rupiah; sampling=MBW gram; mortalitas=ekor; perlakuan=dosis sesuai catatan produk; DO=mg/L; pH; suhu=°C; salinitas=ppt. Satu nilai per catatan.", color = Muted, fontSize = 11.sp)
     }
