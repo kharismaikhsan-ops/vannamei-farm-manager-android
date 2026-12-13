@@ -275,6 +275,43 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
         }
         item {
             if (cycle != null) {
+                val waterTypes = listOf("DO", "pH", "Suhu", "Salinitas")
+                Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("Monitoring kualitas air", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("Nilai terbaru dan riwayat pengukuran dari siklus aktif.", color = Muted, fontSize = 12.sp)
+                        waterTypes.forEach { waterType ->
+                            val unit = unitFor(waterType)
+                            val readings = cycleLogs.filter { it.type == waterType && it.value > 0.0 }.sortedByDescending { it.date }
+                            val latest = readings.firstOrNull()
+                            val status = latest?.let { reading ->
+                                when (waterType) {
+                                    "DO" -> when {
+                                        reading.value < 3.0 -> "Rendah sekali • segera periksa kondisi tambak"
+                                        reading.value < 4.0 -> "Perlu perhatian"
+                                        else -> "Dalam acuan awal"
+                                    }
+                                    "pH" -> if (reading.value < 7.5 || reading.value > 8.5) "Di luar acuan awal" else "Dalam acuan awal"
+                                    "Suhu" -> if (reading.value < 26.0 || reading.value > 32.0) "Di luar acuan awal" else "Dalam acuan awal"
+                                    "Salinitas" -> if (reading.value < 15.0 || reading.value > 35.0) "Di luar acuan awal" else "Dalam acuan awal"
+                                    else -> "—"
+                                }
+                            }
+                            ReportLine(waterType, latest?.let { "\${"%.2f".format(it.value)} $unit • \${it.date}" } ?: "Belum ada data")
+                            if (status != null) {
+                                Text(status, color = if (status.startsWith("Dalam")) Green else Color(0xFF9A5B00), fontSize = 11.sp)
+                                readings.take(3).forEachIndexed { index, reading ->
+                                    if (index > 0) ReportLine("  \${reading.date}", "\${"%.2f".format(reading.value)} $unit")
+                                }
+                            }
+                        }
+                        Text("Acuan indikator awal aplikasi: DO ≥4 mg/L (di bawah 3 mg/L perlu tindakan cepat), pH 7,5–8,5, suhu 26–32°C, salinitas 15–35 ppt. Ini bukan batas universal atau diagnosis; sesuaikan dengan kondisi tambak, fase budidaya, alat ukur, dan arahan teknis setempat. Catat pengukuran berkala pada jam yang konsisten.", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        item {
+            if (cycle != null) {
                 val samples = cycleLogs.filter { it.type == "Sampling" && it.value > 0.0 }.sortedByDescending { it.date }
                 Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
