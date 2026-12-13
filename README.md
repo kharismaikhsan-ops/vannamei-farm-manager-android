@@ -1,41 +1,46 @@
 # Vannamei Farm Manager
 
-Aplikasi Android untuk mengelola banyak kolam dan siklus budidaya udang vaname.
+Aplikasi Android untuk pencatatan operasional budidaya udang vaname, multi-kolam dan multi-siklus.
 
-## Arah produk
+## Fitur yang sudah tersedia di fondasi aplikasi
 
-- Mempertahankan alur aplikasi sebelumnya, dengan antarmuka yang lebih modern, rapi, dan mudah digunakan.
-- Android native menggunakan Kotlin dan Jetpack Compose.
-- Offline-first: data utama tersimpan lokal; arsitektur disiapkan untuk sinkronisasi online.
-- Pengelolaan banyak kolam dan beberapa siklus budidaya per kolam.
+- Dashboard ringkasan jumlah kolam, siklus aktif, total pakan, dan total biaya.
+- Data kolam: tambah dan hapus kolam, luas, serta lokasi/keterangan.
+- Siklus: buat siklus per kolam, tanggal tebar, jumlah benur, target MBW, dan tutup siklus.
+- Catatan siklus: pakan (kg), biaya (rupiah), sampling MBW (gram), mortalitas (ekor), dan panen (kg).
+- Laporan per siklus: total pakan, biaya, panen, mortalitas, sampling terakhir, SR indikatif, FCR indikatif, dan biaya per kg.
+- Penyimpanan lokal SQLite: data tetap tersimpan di perangkat dan aplikasi dapat digunakan tanpa internet.
 
-## Modul aplikasi
+## Teknologi
 
-1. Dashboard: ringkasan kolam aktif, siklus berjalan, DOC, pakan hari ini, dan indikator produksi.
-2. Data kolam: tambah, ubah, arsipkan, dan lihat detail kolam.
-3. Siklus budidaya: tanggal tebar, jumlah benur, PL, target panen, status, dan riwayat siklus.
-4. Pencatatan harian: pakan, sampling MBW, kualitas air, kematian, dan catatan lapangan.
-5. Biaya operasional: benur, pakan, listrik, solar, probiotik, obat, tenaga kerja, dan biaya lain.
-6. Panen dan produksi: berat panen, SR, ABW/MBW, FCR, produktivitas, dan hasil penjualan.
-7. Laporan: biaya per siklus, biaya per kg, pendapatan, laba/rugi, dan rekap antar kolam.
+- Native Android, Kotlin, Jetpack Compose, Material 3.
+- SQLite lokal melalui Android SQLiteOpenHelper.
+- Minimum Android 8.0 (API 26).
+- Build APK debug melalui GitHub Actions.
 
-## Prinsip data
+## Cara mendapatkan APK
 
-- Setiap catatan operasional terhubung ke satu siklus budidaya.
-- Siklus yang sudah ditutup tetap dapat dilihat sebagai riwayat dan tidak tercampur dengan siklus baru.
-- Perhitungan seperti SR, FCR, biaya/kg, dan laba menggunakan data aktual yang dicatat; asumsi harus ditandai sebagai estimasi.
-- Sediakan ekspor/cadangan data sebelum fitur sinkronisasi cloud diaktifkan.
+1. Buka tab **Actions** pada repository.
+2. Pilih workflow **Android APK**.
+3. Tunggu proses build selesai.
+4. Buka hasil run yang sukses, lalu unduh artifact `vannamei-farm-manager-debug`.
+5. Ekstrak ZIP dan pasang `app-debug.apk` pada perangkat Android.
 
-## Tahapan pengembangan
+## Catatan operasional dan batasan versi awal
 
-- [ ] Fondasi proyek Android dan navigasi utama.
-- [ ] Database lokal dan pengelolaan kolam.
-- [ ] Siklus budidaya.
-- [ ] Pencatatan pakan, sampling, kualitas air, dan mortalitas.
-- [ ] Biaya operasional dan laporan produksi/keuangan.
-- [ ] Sinkronisasi online dan pencadangan.
-- [ ] Pengujian dan build APK.
+- Catatan dikaitkan ke siklus aktif; pilih siklus di halaman Catatan untuk menyaring riwayat.
+- Penghapusan kolam akan menghapus seluruh siklus dan catatan di bawah kolam tersebut. Tindakan ini tidak dapat dibatalkan.
+- SR indikatif dihitung dari benur awal dikurangi mortalitas yang dicatat. Jika pencatatan mortalitas tidak lengkap, hasilnya bukan SR aktual.
+- FCR indikatif dihitung dari total pakan dibagi total panen yang dicatat.
+- Sinkronisasi cloud, ekspor/impor cadangan, edit data, dan autentikasi belum termasuk dalam build awal ini. Lakukan pencadangan perangkat secara berkala sebelum pembaruan besar.
 
-## Status
+## Tahapan lanjutan
 
-Repositori baru dimulai ulang karena source code versi sebelumnya tidak tersedia.
+- [x] Fondasi Android dan dashboard.
+- [x] Database lokal dan pengelolaan kolam.
+- [x] Siklus budidaya.
+- [x] Catatan pakan, sampling, mortalitas, biaya, dan panen.
+- [x] Rekap laporan per siklus.
+- [x] Otomatisasi build APK.
+- [ ] Pengujian langsung di perangkat Android dan perbaikan berdasarkan hasil.
+- [ ] Edit data, ekspor/impor backup, serta sinkronisasi online.
