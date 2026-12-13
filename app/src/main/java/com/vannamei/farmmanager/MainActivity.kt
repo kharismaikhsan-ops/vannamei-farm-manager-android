@@ -457,6 +457,7 @@ private fun ReportPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmL
             val harvest = rows.filter { it.type.startsWith("Panen") }.sumOf { it.value }
             val mortality = rows.filter { it.type == "Mortalitas" }.sumOf { it.value }
             val sample = rows.filter { it.type == "Sampling" }.maxByOrNull { it.date }
+            val metrics = calculateCycleMetrics(c, rows)
             Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(c.name, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -467,14 +468,17 @@ private fun ReportPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmL
                     ReportLine("Total panen tercatat", "${"%.1f".format(harvest)} kg")
                     ReportLine("Mortalitas tercatat", "${Rupiah.format(mortality)} ekor")
                     ReportLine("Sampling terakhir", sample?.let { "${it.value} g • ${it.date}" } ?: "Belum ada")
-                    if (harvest > 0 && c.seed > 0) ReportLine("SR indikatif", "${"%.1f".format(((c.seed - mortality).coerceAtLeast(0.0) / c.seed) * 100)}%")
-                    if (harvest > 0 && feed > 0) ReportLine("FCR indikatif", "${"%.2f".format(feed / harvest)}")
-                    if (harvest > 0) ReportLine("Biaya per kg panen", "Rp${Rupiah.format(cost / harvest)}")
+                    ReportLine("ADG dua sampling terakhir", metrics.adgGramPerDay?.let { "${"%.3f".format(it)} g/hari" } ?: "Perlu 2 sampling berbeda tanggal")
+                    ReportLine("Populasi estimasi", metrics.estimatedPopulation?.let { "${Rupiah.format(it)} ekor" } ?: "—")
+                    ReportLine("Biomassa estimasi", metrics.estimatedBiomassKg?.let { "${"%.1f".format(it)} kg" } ?: "—")
+                    if (harvest > 0 && c.seed > 0) ReportLine("SR indikatif", "${"%.1f".format(metrics.survivalRatePercent ?: 0.0)}%")
+                    if (harvest > 0 && feed > 0) ReportLine("FCR indikatif", "${"%.2f".format(metrics.fcr ?: 0.0)}")
+                    if (harvest > 0) ReportLine("Biaya per kg panen", "Rp${Rupiah.format(metrics.costPerHarvestKg ?: 0.0)}")
                 }
             }
         }
         if (cycles.isEmpty()) item { EmptyCard("Belum ada laporan", "Laporan akan muncul setelah Anda membuat siklus.") }
-        item { Text("Catatan: SR dan FCR di atas adalah indikator sederhana dari data yang dicatat. Untuk SR aktual, masukkan mortalitas kumulatif dengan konsisten.", color = Muted, fontSize = 11.sp) }
+        item { Text("Catatan: SR, FCR, ADG, dan biomassa adalah estimasi dari catatan yang tersedia. FCR memakai seluruh pakan tercatat dibagi panen tercatat; pada panen parsial, angka ini bersifat sementara. Mortalitas harus dicatat konsisten agar estimasi SR tidak bias.", color = Muted, fontSize = 11.sp) }
     }
 }
 
