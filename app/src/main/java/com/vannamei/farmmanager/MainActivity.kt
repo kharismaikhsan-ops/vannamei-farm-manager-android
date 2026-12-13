@@ -47,9 +47,10 @@ private fun encodeHarvestNote(mbw: Double?, grade: String, price: Double?, note:
 }
 
 private fun decodeHarvestNote(raw: String): HarvestDetail? = runCatching {
-    if (!raw.startsWith("@PANEN1:")) return null
-    val json = JSONObject(String(Base64.decode(raw.removePrefix("@PANEN1:"), Base64.DEFAULT), Charsets.UTF_8))
-    HarvestDetail(if (json.isNull("mbw")) null else json.getDouble("mbw"), json.optString("grade"), if (json.isNull("price")) null else json.getDouble("price"), json.optString("note"))
+    if (!raw.startsWith("@PANEN1:")) null else {
+        val json = JSONObject(String(Base64.decode(raw.removePrefix("@PANEN1:"), Base64.DEFAULT), Charsets.UTF_8))
+        HarvestDetail(if (json.isNull("mbw")) null else json.getDouble("mbw"), json.optString("grade"), if (json.isNull("price")) null else json.getDouble("price"), json.optString("note"))
+    }
 }.getOrNull()
 
 private fun displayLogNote(log: FarmLog): String {
