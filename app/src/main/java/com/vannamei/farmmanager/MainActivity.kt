@@ -254,6 +254,7 @@ private fun PondPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle>,
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>, onSelect: (Cycle) -> Unit, onDelete: (Long) -> Unit, onAdd: () -> Unit) {
     var selected by remember { mutableStateOf<Cycle?>(null) }
