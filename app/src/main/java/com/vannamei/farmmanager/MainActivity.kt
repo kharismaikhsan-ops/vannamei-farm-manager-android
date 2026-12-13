@@ -559,6 +559,7 @@ private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle>, logs: List<FarmLog>) {
     var chartCycleId by remember(cycles) { mutableStateOf(cycles.firstOrNull { it.status == "Aktif" }?.id ?: cycles.firstOrNull()?.id) }
