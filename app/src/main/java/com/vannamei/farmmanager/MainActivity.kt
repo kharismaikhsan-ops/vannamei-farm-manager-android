@@ -319,7 +319,7 @@ private fun ReportPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmL
             val cost = rows.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
             val harvest = rows.filter { it.type.startsWith("Panen") }.sumOf { it.value }
             val mortality = rows.filter { it.type == "Mortalitas" }.sumOf { it.value }
-            val sample = rows.filter { it.type == "Sampling" }.lastOrNull()
+            val sample = rows.filter { it.type == "Sampling" }.maxByOrNull { it.date }
             Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(c.name, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -408,7 +408,7 @@ private fun CycleDialog(pondName: String, onDismiss: () -> Unit, onSave: (String
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: () -> Unit, onSave: (String, String, Double, String) -> Unit) {
-    val types = listOf("Pakan", "Anco", "Sampling", "Mortalitas", "Perlakuan - Probiotik", "Perlakuan - Obat", "Perlakuan - Mineral", "DO", "pH", "Suhu", "Salinitas", "Panen Parsial", "Panen Akhir", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya")
+    val types = listOf("Pakan", "Anco", "Sampling", "Mortalitas", "Perlakuan - Probiotik", "Perlakuan - Obat", "Perlakuan - Mineral", "DO", "pH", "Suhu", "Salinitas", "Panen", "Panen Parsial", "Panen Akhir", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya")
     var type by remember(initial?.id) { mutableStateOf(initial?.type?.takeIf { it in types } ?: types[0]) }
     var expanded by remember { mutableStateOf(false) }
     var date by remember(initial?.id) { mutableStateOf(initial?.date ?: LocalDate.now().toString()) }
