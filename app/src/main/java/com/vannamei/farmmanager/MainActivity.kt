@@ -1,12 +1,17 @@
 package com.vannamei.farmmanager
 
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -15,146 +20,363 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.text.NumberFormat
+import java.util.Locale
 
-private val DeepGreen = Color(0xFF145A45)
-private val SoftGreen = Color(0xFFE8F3EE)
+private val Green = Color(0xFF145A45)
+private val Pale = Color(0xFFE8F3EE)
 private val Ink = Color(0xFF172B25)
 private val Muted = Color(0xFF718078)
+private val Rupiah = NumberFormat.getNumberInstance(Locale("id", "ID"))
+
+data class Pond(val id: Long, val name: String, val area: Double, val location: String)
+data class Cycle(val id: Long, val pondId: Long, val name: String, val start: String, val seed: Long, val target: Double, val status: String)
+data class FarmLog(val id: Long, val cycleId: Long, val type: String, val date: String, val value: Double, val note: String)
+
+class FarmDb(context: Context) : SQLiteOpenHelper(context, "vannamei_farm.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE ponds(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, area REAL NOT NULL, location TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE cycles(id INTEGER PRIMARY KEY AUTOINCREMENT, pond_id INTEGER NOT NULL, name TEXT NOT NULL, start_date TEXT NOT NULL, seed INTEGER NOT NULL, target REAL NOT NULL, status TEXT NOT NULL DEFAULT 'Aktif')")
+        db.execSQL("CREATE TABLE logs(id INTEGER PRIMARY KEY AUTOINCREMENT, cycle_id INTEGER NOT NULL, type TEXT NOT NULL, date TEXT NOT NULL, value REAL NOT NULL, note TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX idx_cycles_pond ON cycles(pond_id)")
+        db.execSQL("CREATE INDEX idx_logs_cycle ON logs(cycle_id)")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { }
+
+    fun addPond(name: String, area: Double, location: String) {
+        val v = ContentValues().apply { put("name", name); put("area", area); put("location", location) }
+        writableDatabase.insert("ponds", null, v)
+    }
+    fun ponds(): List<Pond> {
+        val out = mutableListOf<Pond>()
+        readableDatabase.rawQuery("SELECT * FROM ponds ORDER BY id DESC", null).use { c ->
+            while (c.moveToNext()) out += Pond(c.getLong(0), c.getString(1), c.getDouble(2), c.getString(3))
+        }
+        return out
+    }
+    fun deletePond(id: Long) {
+        writableDatabase.beginTransaction()
+        try {
+            writableDatabase.execSQL("DELETE FROM logs WHERE cycle_id IN (SELECT id FROM cycles WHERE pond_id=?)", arrayOf(id))
+            writableDatabase.delete("cycles", "pond_id=?", arrayOf(id.toString()))
+            writableDatabase.delete("ponds", "id=?", arrayOf(id.toString()))
+            writableDatabase.setTransactionSuccessful()
+        } finally { writableDatabase.endTransaction() }
+    }
+    fun addCycle(pondId: Long, name: String, start: String, seed: Long, target: Double) {
+        val v = ContentValues().apply {
+            put("pond_id", pondId); put("name", name); put("start_date", start)
+            put("seed", seed); put("target", target); put("status", "Aktif")
+        }
+        writableDatabase.insert("cycles", null, v)
+    }
+    fun cycles(pondId: Long? = null): List<Cycle> {
+        val out = mutableListOf<Cycle>()
+        val sql = if (pondId == null) "SELECT * FROM cycles ORDER BY id DESC" else "SELECT * FROM cycles WHERE pond_id=? ORDER BY id DESC"
+        readableDatabase.rawQuery(sql, if (pondId == null) null else arrayOf(pondId.toString())).use { c ->
+            while (c.moveToNext()) out += Cycle(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getLong(4), c.getDouble(5), c.getString(6))
+        }
+        return out
+    }
+    fun closeCycle(id: Long) {
+        val v = ContentValues().apply { put("status", "Selesai") }
+        writableDatabase.update("cycles", v, "id=?", arrayOf(id.toString()))
+    }
+    fun addLog(cycleId: Long, type: String, date: String, value: Double, note: String) {
+        val v = ContentValues().apply {
+            put("cycle_id", cycleId); put("type", type); put("date", date); put("value", value); put("note", note)
+        }
+        writableDatabase.insert("logs", null, v)
+    }
+    fun logs(cycleId: Long? = null): List<FarmLog> {
+        val out = mutableListOf<FarmLog>()
+        val sql = if (cycleId == null) "SELECT * FROM logs ORDER BY date DESC,id DESC" else "SELECT * FROM logs WHERE cycle_id=? ORDER BY date DESC,id DESC"
+        readableDatabase.rawQuery(sql, if (cycleId == null) null else arrayOf(cycleId.toString())).use { c ->
+            while (c.moveToNext()) out += FarmLog(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getDouble(4), c.getString(5))
+        }
+        return out
+    }
+    fun deleteLog(id: Long) { writableDatabase.delete("logs", "id=?", arrayOf(id.toString())) }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { FarmManagerApp() }
+        val db = FarmDb(this)
+        setContent { FarmApp(db) }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FarmManagerApp() {
-    var selectedTab by remember { mutableStateOf("Beranda") }
-    MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = DeepGreen,
-            secondary = Color(0xFF72A88C),
-            background = Color(0xFFF6F8F6),
-            surface = Color.White
-        )
-    ) {
+private fun FarmApp(db: FarmDb) {
+    var tab by remember { mutableStateOf("Beranda") }
+    var refresh by remember { mutableIntStateOf(0) }
+    var selectedPond by remember { mutableStateOf<Pond?>(null) }
+    var selectedCycle by remember { mutableStateOf<Cycle?>(null) }
+    var showPond by remember { mutableStateOf(false) }
+    var showCycle by remember { mutableStateOf(false) }
+    var showLog by remember { mutableStateOf(false) }
+    val ponds = remember(refresh) { db.ponds() }
+    val cycles = remember(refresh) { db.cycles() }
+    val logs = remember(refresh) { db.logs() }
+    val activeCycles = cycles.filter { it.status == "Aktif" }
+    val activeCycle = selectedCycle?.takeIf { it.status == "Aktif" } ?: activeCycles.firstOrNull()
+    val totalFeed = logs.filter { it.type == "Pakan" }.sumOf { it.value }
+    val totalCost = logs.filter { it.type == "Biaya" }.sumOf { it.value }
+    MaterialTheme(colorScheme = lightColorScheme(primary = Green, secondary = Color(0xFF72A88C), background = Color(0xFFF6F8F6), surface = Color.White)) {
         Scaffold(
             containerColor = Color(0xFFF6F8F6),
+            topBar = { CenterAlignedTopAppBar(title = { Text("Vannamei Farm Manager", fontWeight = FontWeight.Bold, fontSize = 17.sp) }) },
             bottomBar = {
                 NavigationBar(containerColor = Color.White) {
-                    val tabs = listOf(
-                        "Beranda" to Icons.Default.Home,
-                        "Kolam" to Icons.Default.Water,
-                        "Catatan" to Icons.Default.EditNote,
-                        "Laporan" to Icons.Default.BarChart
-                    )
-                    tabs.forEach { (label, icon) ->
-                        NavigationBarItem(
-                            selected = selectedTab == label,
-                            onClick = { selectedTab = label },
-                            icon = { Icon(icon, contentDescription = label) },
-                            label = { Text(label) }
-                        )
+                    listOf("Beranda" to Icons.Default.Home, "Kolam" to Icons.Default.Water, "Catatan" to Icons.Default.EditNote, "Laporan" to Icons.Default.BarChart).forEach { (label, icon) ->
+                        NavigationBarItem(selected = tab == label, onClick = { tab = label }, icon = { Icon(icon, null) }, label = { Text(label) })
                     }
                 }
+            },
+            floatingActionButton = {
+                if (tab != "Beranda") FloatingActionButton(onClick = {
+                    when (tab) { "Kolam" -> showPond = true; "Catatan" -> if (activeCycle != null) showLog = true else tab = "Kolam"; else -> Unit }
+                }, containerColor = Green, contentColor = Color.White) { Icon(Icons.Default.Add, "Tambah") }
             }
         ) { padding ->
-            when (selectedTab) {
-                "Beranda" -> Dashboard(Modifier.padding(padding))
-                else -> PlaceholderPage(selectedTab, Modifier.padding(padding))
+            when (tab) {
+                "Beranda" -> Dashboard(Modifier.padding(padding), ponds.size, activeCycles.size, totalFeed, totalCost, activeCycle, { tab = "Kolam"; showPond = true }, { tab = "Catatan"; if (activeCycle != null) showLog = true })
+                "Kolam" -> PondPage(Modifier.padding(padding), ponds, cycles, { selectedPond = it; showCycle = true }, { db.deletePond(it); refresh++ }, { id -> db.closeCycle(id); refresh++ })
+                "Catatan" -> LogPage(Modifier.padding(padding), cycles, logs, { selectedCycle = it }, { db.deleteLog(it); refresh++ }, { if (activeCycle != null) showLog = true })
+                else -> ReportPage(Modifier.padding(padding), cycles, logs)
             }
         }
+    }
+    if (showPond) PondDialog(onDismiss = { showPond = false }, onSave = { n,a,l -> db.addPond(n,a,l); refresh++; showPond = false })
+    if (showCycle) {
+        val pond = selectedPond
+        if (pond != null) CycleDialog(pond.name, onDismiss = { showCycle = false }, onSave = { n,d,s,t -> db.addCycle(pond.id,n,d,s,t); refresh++; showCycle = false })
+    }
+    if (showLog) {
+        val cycle = activeCycle
+        if (cycle != null) LogDialog(cycle.name, onDismiss = { showLog = false }, onSave = { type,date,value,note -> db.addLog(cycle.id,type,date,value,note); refresh++; showLog = false })
     }
 }
 
 @Composable
-private fun Dashboard(modifier: Modifier = Modifier) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
+private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed: Double, cost: Double, cycle: Cycle?, addPond: () -> Unit, addLog: () -> Unit) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("VANNAMEI FARM MANAGER", color = DeepGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    Text("Dashboard", color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                    Text("Ringkasan kegiatan budidaya", color = Muted, fontSize = 13.sp)
-                }
-                Surface(shape = RoundedCornerShape(16.dp), color = SoftGreen) {
-                    Icon(Icons.Default.Grass, null, tint = DeepGreen, modifier = Modifier.padding(13.dp).size(27.dp))
-                }
-            }
+            Text("Selamat datang", color = Muted, fontSize = 13.sp)
+            Text("Pantau tambak lebih mudah.", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         }
         item {
-            Surface(shape = RoundedCornerShape(22.dp), color = DeepGreen) {
+            Surface(color = Green, shape = RoundedCornerShape(22.dp)) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("SIKLUS BUDIDAYA AKTIF", color = Color(0xFFC8E3D5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("Belum ada siklus", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("Tambahkan kolam dan mulai siklus pertama Anda.", color = Color(0xFFE1EEE7), fontSize = 13.sp)
-                    Button(
-                        onClick = { },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = DeepGreen)
-                    ) {
-                        Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Tambah kolam")
-                    }
+                    Text("SIKLUS AKTIF", color = Color(0xFFC8E3D5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(cycle?.name ?: "Belum ada siklus aktif", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text(if (cycle != null) "Mulai: ${cycle.start} • Tebar: ${Rupiah.format(cycle.seed)} ekor" else "Tambahkan kolam lalu buat siklus budidaya pertama.", color = Color(0xFFE1EEE7), fontSize = 12.sp)
+                    if (cycle == null) Button(onClick = addPond, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Green)) { Text("Tambah kolam") }
+                    else OutlinedButton(onClick = addLog, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text("Catat kegiatan hari ini") }
                 }
             }
         }
+        item { Text("Ringkasan operasional", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
         item {
-            Text("Ringkasan", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryTile("Total kolam", "0", Icons.Default.Water, Modifier.weight(1f))
-                SummaryTile("Siklus aktif", "0", Icons.Default.Autorenew, Modifier.weight(1f))
+                StatCard("Total kolam", pondCount.toString(), Icons.Default.Water, Modifier.weight(1f))
+                StatCard("Siklus aktif", activeCount.toString(), Icons.Default.Autorenew, Modifier.weight(1f))
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryTile("Pakan hari ini", "0 kg", Icons.Default.Restaurant, Modifier.weight(1f))
-                SummaryTile("Biaya berjalan", "Rp0", Icons.Default.Payments, Modifier.weight(1f))
+                StatCard("Total pakan", "${"%.1f".format(feed)} kg", Icons.Default.Restaurant, Modifier.weight(1f))
+                StatCard("Total biaya", "Rp${Rupiah.format(cost)}", Icons.Default.Payments, Modifier.weight(1f))
             }
         }
-        item {
-            Text("Aktivitas terbaru", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
-                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.EventNote, null, tint = DeepGreen)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text("Belum ada aktivitas", color = Ink, fontWeight = FontWeight.SemiBold)
-                        Text("Catatan pakan dan biaya akan tampil di sini.", color = Muted, fontSize = 12.sp)
-                    }
-                }
-            }
-        }
+        item { Text("Tips: catat pakan, sampling, dan biaya setiap hari agar laporan siklus lebih akurat.", color = Muted, fontSize = 12.sp) }
     }
 }
 
 @Composable
-private fun SummaryTile(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, color = Color.White, shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Icon(icon, null, tint = DeepGreen, modifier = Modifier.size(21.dp))
-            Text(value, color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+private fun StatCard(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
+    Surface(modifier, color = Color.White, shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(icon, null, tint = Green)
+            Text(value, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(title, color = Muted, fontSize = 12.sp)
         }
     }
 }
 
 @Composable
-private fun PlaceholderPage(title: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(Icons.Default.Construction, null, tint = DeepGreen, modifier = Modifier.size(42.dp))
-        Spacer(Modifier.height(12.dp))
-        Text(title, color = Ink, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text("Modul ini sedang disiapkan.", color = Muted)
+private fun PondPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle>, onCycle: (Pond) -> Unit, onDelete: (Long) -> Unit, onClose: (Long) -> Unit) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text("Daftar kolam", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold); Text("${ponds.size} kolam terdaftar", color = Muted) }
+        if (ponds.isEmpty()) item { EmptyCard("Belum ada kolam", "Tekan tombol + untuk menambahkan data kolam.") }
+        items(ponds, key = { it.id }) { pond ->
+            val pondCycles = cycles.filter { it.pondId == pond.id }
+            Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(pond.name, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("${pond.area} m² • ${pond.location.ifBlank { "Lokasi belum diisi" }}", color = Muted, fontSize = 12.sp)
+                        }
+                        IconButton(onClick = { onDelete(pond.id) }) { Icon(Icons.Default.DeleteOutline, "Hapus kolam", tint = Color(0xFFB34D4D)) }
+                    }
+                    Text("Siklus: ${pondCycles.size}", color = Muted, fontSize = 12.sp)
+                    pondCycles.take(3).forEach { c ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${c.name} • ${c.status}", modifier = Modifier.weight(1f), color = Ink, fontSize = 13.sp)
+                            if (c.status == "Aktif") TextButton(onClick = { onClose(c.id) }) { Text("Tutup siklus") }
+                        }
+                    }
+                    Button(onClick = { onCycle(pond) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Buat siklus") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>, onSelect: (Cycle) -> Unit, onDelete: (Long) -> Unit, onAdd: () -> Unit) {
+    var selected by remember { mutableStateOf<Cycle?>(null) }
+    val shown = logs.filter { selected == null || it.cycleId == selected!!.id }
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Catatan budidaya", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Pilih siklus untuk menyaring catatan.", color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            var expanded by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+                OutlinedTextField(value = selected?.name ?: "Semua siklus", onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(), trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
+                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    DropdownMenuItem(text = { Text("Semua siklus") }, onClick = { selected = null; expanded = false })
+                    cycles.forEach { c -> DropdownMenuItem(text = { Text(c.name) }, onClick = { selected = c; onSelect(c); expanded = false }) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), enabled = cycles.any { it.status == "Aktif" }) { Icon(Icons.Default.Add, null); Text("Tambah catatan") }
+        }
+        if (shown.isEmpty()) item { EmptyCard("Belum ada catatan", "Catat pakan, biaya, sampling, mortalitas, atau panen.") }
+        items(shown, key = { it.id }) { log ->
+            Surface(color = Color.White, shape = RoundedCornerShape(14.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(log.type, color = Green, fontWeight = FontWeight.Bold)
+                        Text("${log.date} • ${log.value} ${unitFor(log.type)}", color = Ink, fontSize = 14.sp)
+                        if (log.note.isNotBlank()) Text(log.note, color = Muted, fontSize = 12.sp)
+                    }
+                    IconButton(onClick = { onDelete(log.id) }) { Icon(Icons.Default.DeleteOutline, "Hapus catatan", tint = Color(0xFFB34D4D)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReportPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text("Laporan", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Bold); Text("Rekap berdasarkan catatan yang sudah dimasukkan.", color = Muted, fontSize = 12.sp) }
+        items(cycles, key = { it.id }) { c ->
+            val rows = logs.filter { it.cycleId == c.id }
+            val feed = rows.filter { it.type == "Pakan" }.sumOf { it.value }
+            val cost = rows.filter { it.type == "Biaya" }.sumOf { it.value }
+            val harvest = rows.filter { it.type == "Panen" }.sumOf { it.value }
+            val mortality = rows.filter { it.type == "Mortalitas" }.sumOf { it.value }
+            val sample = rows.filter { it.type == "Sampling" }.lastOrNull()
+            Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(c.name, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Tebar ${Rupiah.format(c.seed)} ekor • Target ${c.target} g • ${c.status}", color = Muted, fontSize = 12.sp)
+                    HorizontalDivider()
+                    ReportLine("Total pakan", "${"%.1f".format(feed)} kg")
+                    ReportLine("Total biaya", "Rp${Rupiah.format(cost)}")
+                    ReportLine("Total panen tercatat", "${"%.1f".format(harvest)} kg")
+                    ReportLine("Mortalitas tercatat", "${Rupiah.format(mortality)} ekor")
+                    ReportLine("Sampling terakhir", sample?.let { "${it.value} g • ${it.date}" } ?: "Belum ada")
+                    if (harvest > 0 && c.seed > 0) ReportLine("SR indikatif", "${"%.1f".format(((c.seed - mortality).coerceAtLeast(0.0) / c.seed) * 100)}%")
+                    if (harvest > 0 && feed > 0) ReportLine("FCR indikatif", "${"%.2f".format(feed / harvest)}")
+                    if (harvest > 0) ReportLine("Biaya per kg panen", "Rp${Rupiah.format(cost / harvest)}")
+                }
+            }
+        }
+        if (cycles.isEmpty()) item { EmptyCard("Belum ada laporan", "Laporan akan muncul setelah Anda membuat siklus.") }
+        item { Text("Catatan: SR dan FCR di atas adalah indikator sederhana dari data yang dicatat. Untuk SR aktual, masukkan mortalitas kumulatif dengan konsisten.", color = Muted, fontSize = 11.sp) }
+    }
+}
+
+@Composable
+private fun ReportLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = Muted, fontSize = 13.sp)
+        Text(value, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun EmptyCard(title: String, desc: String) {
+    Surface(color = Color.White, shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Default.Inbox, null, tint = Green, modifier = Modifier.size(30.dp))
+            Text(title, color = Ink, fontWeight = FontWeight.Bold)
+            Text(desc, color = Muted, fontSize = 12.sp)
+        }
+    }
+}
+
+private fun unitFor(type: String) = when (type) {
+    "Pakan" -> "kg"; "Biaya" -> "Rp"; "Sampling" -> "gram"; "Mortalitas" -> "ekor"; "Panen" -> "kg"; else -> ""
+}
+
+@Composable
+private fun InputField(label: String, value: String, onValue: (String) -> Unit, numeric: Boolean = false) {
+    OutlinedTextField(value = value, onValueChange = onValue, label = { Text(label) }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text))
+}
+
+@Composable
+private fun FormDialog(title: String, onDismiss: () -> Unit, onSave: () -> Unit, enabled: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title, fontWeight = FontWeight.Bold) }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = content) }, confirmButton = { TextButton(onClick = onSave, enabled = enabled) { Text("Simpan") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } })
+}
+
+@Composable
+private fun PondDialog(onDismiss: () -> Unit, onSave: (String, Double, String) -> Unit) {
+    var name by remember { mutableStateOf("") }; var area by remember { mutableStateOf("") }; var location by remember { mutableStateOf("") }
+    FormDialog("Tambah kolam", onDismiss, { onSave(name.trim(), area.toDoubleOrNull() ?: 0.0, location.trim()) }, name.isNotBlank() && (area.toDoubleOrNull() ?: 0.0) > 0) {
+        InputField("Nama kolam", name, { name = it })
+        InputField("Luas kolam (m²)", area, { area = it }, true)
+        InputField("Lokasi / keterangan", location, { location = it })
+    }
+}
+
+@Composable
+private fun CycleDialog(pondName: String, onDismiss: () -> Unit, onSave: (String, String, Long, Double) -> Unit) {
+    var name by remember { mutableStateOf("Siklus ${LocalDate.now().year}") }; var date by remember { mutableStateOf(LocalDate.now().toString()) }
+    var seed by remember { mutableStateOf("") }; var target by remember { mutableStateOf("15") }
+    FormDialog("Buat siklus • $pondName", onDismiss, { onSave(name.trim(), date.trim(), seed.toLongOrNull() ?: 0, target.toDoubleOrNull() ?: 0.0) }, name.isNotBlank() && runCatching { LocalDate.parse(date) }.isSuccess && (seed.toLongOrNull() ?: 0) > 0) {
+        InputField("Nama siklus", name, { name = it })
+        InputField("Tanggal tebar (YYYY-MM-DD)", date, { date = it })
+        InputField("Jumlah benur (ekor)", seed, { seed = it }, true)
+        InputField("Target MBW panen (gram)", target, { target = it }, true)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LogDialog(cycleName: String, onDismiss: () -> Unit, onSave: (String, String, Double, String) -> Unit) {
+    val types = listOf("Pakan", "Biaya", "Sampling", "Mortalitas", "Panen")
+    var type by remember { mutableStateOf(types[0]) }; var expanded by remember { mutableStateOf(false) }
+    var date by remember { mutableStateOf(LocalDate.now().toString()) }; var value by remember { mutableStateOf("") }; var note by remember { mutableStateOf("") }
+    FormDialog("Catatan • $cycleName", onDismiss, { onSave(type, date, value.toDoubleOrNull() ?: 0.0, note.trim()) }, runCatching { LocalDate.parse(date) }.isSuccess && (value.toDoubleOrNull() ?: 0.0) > 0) {
+        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+            OutlinedTextField(value = type, onValueChange = {}, readOnly = true, label = { Text("Jenis catatan") }, modifier = Modifier.menuAnchor().fillMaxWidth(), trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
+            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { types.forEach { DropdownMenuItem(text = { Text(it) }, onClick = { type = it; value = ""; expanded = false }) } }
+        }
+        InputField("Tanggal (YYYY-MM-DD)", date, { date = it })
+        InputField("Nilai (${unitFor(type)})", value, { value = it }, true)
+        InputField("Keterangan (opsional)", note, { note = it })
+        Text("Pakan=kg, Biaya=rupiah, Sampling=MBW gram, Mortalitas=ekor, Panen=kg.", color = Muted, fontSize = 11.sp)
     }
 }
