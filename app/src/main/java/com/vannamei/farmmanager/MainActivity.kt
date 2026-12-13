@@ -53,7 +53,25 @@ private fun decodeHarvestNote(raw: String): HarvestDetail? = runCatching {
     }
 }.getOrNull()
 
+private data class FeedStockPurchase(val totalCost: Double, val supplier: String)
+
+private fun encodeFeedPurchaseNote(totalCost: Double, supplier: String): String {
+    val json = JSONObject().put("totalCost", totalCost).put("supplier", supplier)
+    return "@PAKAN1:" + Base64.encodeToString(json.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+}
+
+private fun decodeFeedPurchaseNote(raw: String): FeedStockPurchase? = runCatching {
+    if (!raw.startsWith("@PAKAN1:")) null else {
+        val json = JSONObject(String(Base64.decode(raw.removePrefix("@PAKAN1:"), Base64.DEFAULT), Charsets.UTF_8))
+        FeedStockPurchase(json.optDouble("totalCost", 0.0), json.optString("supplier"))
+    }
+}.getOrNull()
+
 private fun displayLogNote(log: FarmLog): String {
+    decodeFeedPurchaseNote(log.note)?.let { purchase ->
+        return "Pembelian pakan • Rp${Rupiah.format(purchase.totalCost)}" +
+            (purchase.supplier.takeIf { it.isNotBlank() }?.let { " • $it" } ?: "")
+    }
     val detail = decodeHarvestNote(log.note) ?: return log.note
     return listOfNotNull(
         detail.mbw?.let { "MBW ${"%.2f".format(it)} g" },
@@ -62,6 +80,12 @@ private fun displayLogNote(log: FarmLog): String {
         detail.note.takeIf { it.isNotBlank() }
     ).joinToString(" • ")
 }
+
+private fun feedPurchasedKg(rows: List<FarmLog>) = rows.filter { it.type == "Stok Pakan Masuk" }.sumOf { it.value }
+private fun feedUsedKg(rows: List<FarmLog>) = rows.filter { it.type == "Pakan" }.sumOf { it.value }
+private fun feedStockKg(rows: List<FarmLog>) = feedPurchasedKg(rows) - feedUsedKg(rows)
+private fun feedPurchaseCost(rows: List<FarmLog>) = rows.filter { it.type == "Stok Pakan Masuk" }.sumOf { decodeFeedPurchaseNote(it.note)?.totalCost ?: 0.0 }
+private fun operatingCost(rows: List<FarmLog>) = rows.filter { it.type.startsWith("Biaya") }.sumOf { it.value } + feedPurchaseCost(rows)
 
 private fun revenueForLogs(rows: List<FarmLog>): Double {
     val manual = rows.filter { it.type.startsWith("Pendapatan") }.sumOf { it.value }
@@ -167,7 +191,7 @@ private fun FarmApp(db: FarmDb) {
     val activeCycles = cycles.filter { it.status == "Aktif" }
     val activeCycle = selectedCycle?.takeIf { it.status == "Aktif" } ?: activeCycles.firstOrNull()
     val totalFeed = logs.filter { it.type == "Pakan" }.sumOf { it.value }
-    val totalCost = logs.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
+    val totalCost = operatingCost(logs)
     MaterialTheme(colorScheme = lightColorScheme(primary = Green, secondary = Color(0xFF72A88C), background = Color(0xFFF6F8F6), surface = Color.White)) {
         Scaffold(
             containerColor = Color(0xFFF6F8F6),
@@ -485,7 +509,7 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Laporan", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Bold); Text("Rekap berdasarkan catatan yang sudah dimasukkan.", color = Muted, fontSize = 12.sp) }
         item {
-            val totalCost = logs.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
+            val totalCost = operatingCost(logs)
             val totalRevenue = revenueForLogs(logs)
             Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -501,7 +525,7 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
             val pondCycles = cycles.filter { it.pondId == pond.id }
             val pondCycleIds = pondCycles.map { it.id }.toSet()
             val pondLogs = logs.filter { it.cycleId in pondCycleIds }
-            val pondCost = pondLogs.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
+            val pondCost = operatingCost(pondLogs)
             val pondRevenue = revenueForLogs(pondLogs)
             Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -512,7 +536,7 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
                     ReportLine("Laba / rugi tercatat", "Rp${Rupiah.format(pondRevenue - pondCost)}")
                     pondCycles.forEach { pc ->
                         val pcLogs = logs.filter { it.cycleId == pc.id }
-                        val pcCost = pcLogs.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
+                        val pcCost = operatingCost(pcLogs)
                         ReportLine(pc.name, "Rp${Rupiah.format(pcCost)}")
                     }
                 }
@@ -521,7 +545,7 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
         items(cycles, key = { it.id }) { c ->
             val rows = logs.filter { it.cycleId == c.id }
             val feed = rows.filter { it.type == "Pakan" }.sumOf { it.value }
-            val cost = rows.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
+            val cost = operatingCost(rows)
             val revenue = revenueForLogs(rows)
             val harvest = rows.filter { it.type.startsWith("Panen") }.sumOf { it.value }
             val mortality = rows.filter { it.type == "Mortalitas" }.sumOf { it.value }
@@ -591,7 +615,7 @@ private fun EmptyCard(title: String, desc: String) {
 }
 
 private fun unitFor(type: String) = when {
-    type == "Pakan" || type == "Anco" || type.startsWith("Panen") -> "kg"
+    type == "Pakan" || type == "Stok Pakan Masuk" || type == "Anco" || type.startsWith("Panen") -> "kg"
     type.startsWith("Perlakuan") -> "dosis"
     type.startsWith("Biaya") || type.startsWith("Pendapatan") -> "Rp"
     type == "Sampling" -> "gram"
@@ -638,7 +662,7 @@ private fun CycleDialog(pondName: String, onDismiss: () -> Unit, onSave: (String
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: () -> Unit, onSave: (String, String, Double, String) -> Unit) {
-    val types = listOf("Pakan", "Anco", "Sampling", "Mortalitas", "Perlakuan - Probiotik", "Perlakuan - Obat", "Perlakuan - Mineral", "DO", "pH", "Suhu", "Salinitas", "Panen", "Panen Parsial", "Panen Akhir", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya", "Pendapatan - Penjualan")
+    val types = listOf("Pakan", "Stok Pakan Masuk", "Anco", "Sampling", "Mortalitas", "Perlakuan - Probiotik", "Perlakuan - Obat", "Perlakuan - Mineral", "DO", "pH", "Suhu", "Salinitas", "Panen", "Panen Parsial", "Panen Akhir", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya", "Pendapatan - Penjualan")
     var type by remember(initial?.id) { mutableStateOf(initial?.type?.takeIf { it in types } ?: types[0]) }
     var expanded by remember { mutableStateOf(false) }
     var date by remember(initial?.id) { mutableStateOf(initial?.date ?: LocalDate.now().toString()) }
@@ -647,16 +671,31 @@ private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: ()
     var harvestMbw by remember(initial?.id) { mutableStateOf(decodeHarvestNote(initial?.note ?: "")?.mbw?.toString() ?: "") }
     var harvestGrade by remember(initial?.id) { mutableStateOf(decodeHarvestNote(initial?.note ?: "")?.grade ?: "") }
     var harvestPrice by remember(initial?.id) { mutableStateOf(decodeHarvestNote(initial?.note ?: "")?.pricePerKg?.toString() ?: "") }
+    var feedPurchaseCostText by remember(initial?.id) { mutableStateOf(decodeFeedPurchaseNote(initial?.note ?: "")?.totalCost?.toString() ?: "") }
+    var feedSupplier by remember(initial?.id) { mutableStateOf(decodeFeedPurchaseNote(initial?.note ?: "")?.supplier ?: "") }
+    val isFeedPurchase = type == "Stok Pakan Masuk"
     val isHarvest = type.startsWith("Panen")
     val detailValid = (harvestMbw.isBlank() || (harvestMbw.toDoubleOrNull() ?: 0.0) > 0) && (harvestPrice.isBlank() || (harvestPrice.toDoubleOrNull() ?: 0.0) > 0)
-    val storedNote = if (isHarvest && (harvestMbw.isNotBlank() || harvestGrade.isNotBlank() || harvestPrice.isNotBlank())) encodeHarvestNote(harvestMbw.toDoubleOrNull(), harvestGrade.trim(), harvestPrice.toDoubleOrNull(), note.trim()) else note.trim()
-    FormDialog(if (initial == null) "Catatan • $cycleName" else "Edit catatan • $cycleName", onDismiss, { onSave(type, date, value.toDoubleOrNull() ?: 0.0, storedNote) }, runCatching { LocalDate.parse(date) }.isSuccess && (value.toDoubleOrNull() ?: 0.0) > 0 && (!isHarvest || detailValid)) {
+    val storedNote = when {
+        isHarvest && (harvestMbw.isNotBlank() || harvestGrade.isNotBlank() || harvestPrice.isNotBlank()) -> encodeHarvestNote(harvestMbw.toDoubleOrNull(), harvestGrade.trim(), harvestPrice.toDoubleOrNull(), note.trim())
+        isFeedPurchase -> encodeFeedPurchaseNote(feedPurchaseCostText.toDoubleOrNull() ?: 0.0, listOf(feedSupplier.trim(), note.trim()).filter { it.isNotBlank() }.joinToString(" • "))
+        else -> note.trim()
+    }
+    val feedPurchaseValid = !isFeedPurchase || (feedPurchaseCostText.toDoubleOrNull() ?: 0.0) > 0
+    FormDialog(if (initial == null) "Catatan • $cycleName" else "Edit catatan • $cycleName", onDismiss, { onSave(type, date, value.toDoubleOrNull() ?: 0.0, storedNote) }, runCatching { LocalDate.parse(date) }.isSuccess && (value.toDoubleOrNull() ?: 0.0) > 0 && (!isHarvest || detailValid) && feedPurchaseValid) {
         ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
             OutlinedTextField(value = type, onValueChange = {}, readOnly = true, label = { Text("Jenis catatan") }, modifier = Modifier.menuAnchor().fillMaxWidth(), trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
             ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { types.forEach { DropdownMenuItem(text = { Text(it) }, onClick = { type = it; value = ""; expanded = false }) } }
         }
         InputField("Tanggal (YYYY-MM-DD)", date, { date = it })
         InputField("Nilai (${unitFor(type)})", value, { value = it }, true)
+        if (isFeedPurchase) {
+            HorizontalDivider()
+            Text("Detail pembelian pakan", color = Green, fontWeight = FontWeight.Bold)
+            InputField("Total nilai pembelian (Rp)", feedPurchaseCostText, { feedPurchaseCostText = it }, true)
+            InputField("Supplier / nomor nota (opsional)", feedSupplier, { feedSupplier = it })
+            Text("Jumlah kg diisi pada kolom Nilai di atas. Nilai pembelian otomatis masuk biaya operasional dan stok pakan masuk.", color = Muted, fontSize = 11.sp)
+        }
         if (isHarvest) {
             HorizontalDivider()
             Text("Detail hasil panen (opsional)", color = Green, fontWeight = FontWeight.Bold)
