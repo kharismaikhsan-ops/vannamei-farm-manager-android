@@ -155,7 +155,7 @@ private fun FarmApp(db: FarmDb) {
                 "Beranda" -> Dashboard(Modifier.padding(padding), ponds.size, activeCycles.size, totalFeed, totalCost, activeCycle, logs.filter { it.cycleId == activeCycle?.id }, { tab = "Kolam"; showPond = true }, { tab = "Catatan"; if (activeCycle != null) showLog = true })
                 "Kolam" -> PondPage(Modifier.padding(padding), ponds, cycles, { selectedPond = it; showCycle = true }, { db.deletePond(it); refresh++ }, { id -> db.closeCycle(id); refresh++ })
                 "Catatan" -> LogPage(Modifier.padding(padding), cycles, logs, { selectedCycle = it }, { db.deleteLog(it); refresh++ }, { id -> editingLog = logs.firstOrNull { log -> log.id == id } }, { target -> if (target != null || activeCycle != null) { selectedCycle = target ?: activeCycle; editingLog = null; showLog = true } })
-                else -> ReportPage(Modifier.padding(padding), cycles, logs)
+                else -> ReportPage(Modifier.padding(padding), ponds, cycles, logs)
             }
         }
     }
@@ -447,13 +447,48 @@ private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>
 }
 
 @Composable
-private fun ReportPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>) {
+private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle>, logs: List<FarmLog>) {
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Laporan", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Bold); Text("Rekap berdasarkan catatan yang sudah dimasukkan.", color = Muted, fontSize = 12.sp) }
+        item {
+            val totalCost = logs.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
+            val totalRevenue = logs.filter { it.type.startsWith("Pendapatan") }.sumOf { it.value }
+            Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Ringkasan seluruh tambak", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    ReportLine("Total biaya operasional", "Rp${Rupiah.format(totalCost)}")
+                    ReportLine("Total pendapatan tercatat", "Rp${Rupiah.format(totalRevenue)}")
+                    ReportLine("Laba / rugi tercatat", "Rp${Rupiah.format(totalRevenue - totalCost)}")
+                    Text("Pendapatan hanya dihitung dari catatan penjualan yang dimasukkan.", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        items(ponds, key = { "pond-${it.id}" }) { pond ->
+            val pondCycles = cycles.filter { it.pondId == pond.id }
+            val pondCycleIds = pondCycles.map { it.id }.toSet()
+            val pondLogs = logs.filter { it.cycleId in pondCycleIds }
+            val pondCost = pondLogs.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
+            val pondRevenue = pondLogs.filter { it.type.startsWith("Pendapatan") }.sumOf { it.value }
+            Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Rekap ${pond.name}", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("${pondCycles.size} siklus • biaya seluruh siklus pada tambak ini", color = Muted, fontSize = 12.sp)
+                    ReportLine("Total biaya operasional", "Rp${Rupiah.format(pondCost)}")
+                    ReportLine("Total pendapatan tercatat", "Rp${Rupiah.format(pondRevenue)}")
+                    ReportLine("Laba / rugi tercatat", "Rp${Rupiah.format(pondRevenue - pondCost)}")
+                    pondCycles.forEach { pc ->
+                        val pcLogs = logs.filter { it.cycleId == pc.id }
+                        val pcCost = pcLogs.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
+                        ReportLine(pc.name, "Rp${Rupiah.format(pcCost)}")
+                    }
+                }
+            }
+        }
         items(cycles, key = { it.id }) { c ->
             val rows = logs.filter { it.cycleId == c.id }
             val feed = rows.filter { it.type == "Pakan" }.sumOf { it.value }
             val cost = rows.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
+            val revenue = rows.filter { it.type.startsWith("Pendapatan") }.sumOf { it.value }
             val harvest = rows.filter { it.type.startsWith("Panen") }.sumOf { it.value }
             val mortality = rows.filter { it.type == "Mortalitas" }.sumOf { it.value }
             val sample = rows.filter { it.type == "Sampling" }.maxByOrNull { it.date }
@@ -465,6 +500,8 @@ private fun ReportPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmL
                     HorizontalDivider()
                     ReportLine("Total pakan", "${"%.1f".format(feed)} kg")
                     ReportLine("Total biaya", "Rp${Rupiah.format(cost)}")
+                    ReportLine("Total pendapatan", "Rp${Rupiah.format(revenue)}")
+                    ReportLine("Laba / rugi tercatat", "Rp${Rupiah.format(revenue - cost)}")
                     ReportLine("Total panen tercatat", "${"%.1f".format(harvest)} kg")
                     ReportLine("Mortalitas tercatat", "${Rupiah.format(mortality)} ekor")
                     ReportLine("Sampling terakhir", sample?.let { "${it.value} g • ${it.date}" } ?: "Belum ada")
@@ -504,7 +541,7 @@ private fun EmptyCard(title: String, desc: String) {
 private fun unitFor(type: String) = when {
     type == "Pakan" || type == "Anco" || type.startsWith("Panen") -> "kg"
     type.startsWith("Perlakuan") -> "dosis"
-    type.startsWith("Biaya") -> "Rp"
+    type.startsWith("Biaya") || type.startsWith("Pendapatan") -> "Rp"
     type == "Sampling" -> "gram"
     type == "Mortalitas" -> "ekor"
     type == "DO" -> "mg/L"
@@ -549,7 +586,7 @@ private fun CycleDialog(pondName: String, onDismiss: () -> Unit, onSave: (String
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: () -> Unit, onSave: (String, String, Double, String) -> Unit) {
-    val types = listOf("Pakan", "Anco", "Sampling", "Mortalitas", "Perlakuan - Probiotik", "Perlakuan - Obat", "Perlakuan - Mineral", "DO", "pH", "Suhu", "Salinitas", "Panen", "Panen Parsial", "Panen Akhir", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya")
+    val types = listOf("Pakan", "Anco", "Sampling", "Mortalitas", "Perlakuan - Probiotik", "Perlakuan - Obat", "Perlakuan - Mineral", "DO", "pH", "Suhu", "Salinitas", "Panen", "Panen Parsial", "Panen Akhir", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya", "Pendapatan - Penjualan")
     var type by remember(initial?.id) { mutableStateOf(initial?.type?.takeIf { it in types } ?: types[0]) }
     var expanded by remember { mutableStateOf(false) }
     var date by remember(initial?.id) { mutableStateOf(initial?.date ?: LocalDate.now().toString()) }
