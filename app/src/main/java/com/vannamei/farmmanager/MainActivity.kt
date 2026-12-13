@@ -510,12 +510,22 @@ private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle
                     ReportLine("Biomassa estimasi", metrics.estimatedBiomassKg?.let { "${"%.1f".format(it)} kg" } ?: "—")
                     if (harvest > 0 && c.seed > 0) ReportLine("SR indikatif", "${"%.1f".format(metrics.survivalRatePercent ?: 0.0)}%")
                     if (harvest > 0 && feed > 0) ReportLine("FCR indikatif", "${"%.2f".format(metrics.fcr ?: 0.0)}")
-                    if (harvest > 0) ReportLine("Biaya per kg panen", "Rp${Rupiah.format(metrics.costPerHarvestKg ?: 0.0)}")
+                    if (harvest > 0 && cost > 0) {
+                        val hppPerKg = cost / harvest
+                        val revenuePerKg = if (revenue > 0) revenue / harvest else null
+                        val profitPerKg = if (revenue > 0) (revenue - cost) / harvest else null
+                        ReportLine("HPP / biaya menghasilkan 1 kg", "Rp${Rupiah.format(hppPerKg)}/kg")
+                        ReportLine("Harga impas minimal", "Rp${Rupiah.format(hppPerKg)}/kg")
+                        if (revenuePerKg != null) ReportLine("Pendapatan rata-rata per kg", "Rp${Rupiah.format(revenuePerKg)}/kg")
+                        if (profitPerKg != null) ReportLine("Laba / rugi per kg", "Rp${Rupiah.format(profitPerKg)}/kg")
+                    } else {
+                        Text("HPP per kg akan dihitung setelah biaya dan hasil panen tercatat.", color = Muted, fontSize = 11.sp)
+                    }
                 }
             }
         }
         if (cycles.isEmpty()) item { EmptyCard("Belum ada laporan", "Laporan akan muncul setelah Anda membuat siklus.") }
-        item { Text("Catatan: SR, FCR, ADG, dan biomassa adalah estimasi dari catatan yang tersedia. FCR memakai seluruh pakan tercatat dibagi panen tercatat; pada panen parsial, angka ini bersifat sementara. Mortalitas harus dicatat konsisten agar estimasi SR tidak bias.", color = Muted, fontSize = 11.sp) }
+        item { Text("Catatan: HPP per kg = total biaya operasional siklus ÷ total kg panen. Harga impas minimal per kg sama dengan HPP; laba/rugi per kg = (pendapatan penjualan − total biaya) ÷ kg panen. Jika panen masih parsial, HPP dan laba/rugi per kg masih sementara dan akan berubah saat biaya atau hasil panen diperbarui. SR, FCR, ADG, dan biomassa adalah estimasi dari catatan yang tersedia.", color = Muted, fontSize = 11.sp) }
     }
 }
 
