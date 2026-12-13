@@ -300,8 +300,20 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
                             ReportLine(waterType, latest?.let { "${"%.2f".format(it.value)} $unit • ${it.date}" } ?: "Belum ada data")
                             if (status != null) {
                                 Text(status, color = if (status.startsWith("Dalam")) Green else Color(0xFF9A5B00), fontSize = 11.sp)
-                                readings.take(3).forEachIndexed { index, reading ->
-                                    if (index > 0) ReportLine("  ${reading.date}", "${"%.2f".format(reading.value)} $unit")
+                                val previous = readings.getOrNull(1)
+                                if (latest != null && previous != null) {
+                                    val difference = latest.value - previous.value
+                                    val direction = when {
+                                        difference > 0.0001 -> "Naik"
+                                        difference < -0.0001 -> "Turun"
+                                        else -> "Stabil"
+                                    }
+                                    ReportLine("Perubahan dari pengukuran sebelumnya", "$direction ${"%.2f".format(kotlin.math.abs(difference))} $unit")
+                                    Text("Perbandingan berdasarkan dua catatan terbaru; tanggal sebelumnya: ${previous.date}.", color = Muted, fontSize = 10.sp)
+                                }
+                                Text("Riwayat terbaru", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                readings.take(4).forEach { reading ->
+                                    ReportLine(reading.date, "${"%.2f".format(reading.value)} $unit")
                                 }
                             }
                         }
