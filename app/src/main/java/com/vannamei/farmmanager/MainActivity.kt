@@ -10,6 +10,9 @@ import org.json.JSONObject
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -523,8 +526,30 @@ private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>
 
 @Composable
 private fun ReportPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle>, logs: List<FarmLog>) {
+    var chartCycleId by remember(cycles) { mutableStateOf(cycles.firstOrNull { it.status == "Aktif" }?.id ?: cycles.firstOrNull()?.id) }
+    val chartCycle = cycles.firstOrNull { it.id == chartCycleId } ?: cycles.firstOrNull()
+    val chartLogs = logs.filter { it.cycleId == chartCycle?.id }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Laporan", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Bold); Text("Rekap berdasarkan catatan yang sudah dimasukkan.", color = Muted, fontSize = 12.sp) }
+        item {
+            Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Grafik analisis siklus", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    if (cycles.isNotEmpty()) {
+                        var expanded by remember { mutableStateOf(false) }
+                        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+                            OutlinedTextField(value = chartCycle?.name ?: "Pilih siklus", onValueChange = {}, readOnly = true, label = { Text("Siklus yang dianalisis") }, modifier = Modifier.menuAnchor().fillMaxWidth(), trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
+                            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                cycles.forEach { c -> DropdownMenuItem(text = { Text("${c.name} • ${c.status}") }, onClick = { chartCycleId = c.id; expanded = false }) }
+                            }
+                        }
+                        FarmCharts(chartCycle, chartLogs)
+                    } else {
+                        Text("Buat siklus dan masukkan catatan sampling, pakan, serta biaya untuk menampilkan grafik.", color = Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
         item {
             val totalCost = operatingCost(logs)
             val totalRevenue = revenueForLogs(logs)
@@ -731,5 +756,136 @@ private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: ()
         }
         InputField("Keterangan (opsional)", note, { note = it })
         Text("Pakan, stok masuk, anco, dan panen=kg; biaya=rupiah; sampling=MBW gram; mortalitas=ekor; perlakuan=dosis sesuai catatan produk; DO=mg/L; pH; suhu=°C; salinitas=ppt. Pembelian pakan dicatat melalui “Stok Pakan Masuk” agar jumlah kg dan biaya pembelian tercatat sekaligus. Jangan catat pembelian yang sama lagi sebagai biaya terpisah.", color = Muted, fontSize = 11.sp)
+    }
+}
+
+private data class ChartSeries(val name: String, val values: List<Double>, val color: Color)
+
+@Composable
+private fun FarmCharts(cycle: Cycle?, rows: List<FarmLog>) {
+    if (cycle == null) return
+    val samples = rows.filter { it.type == "Sampling" && it.value > 0.0 }.sortedBy { it.date }
+    val sampleLabels = samples.map { log ->
+        val doc = runCatching { ChronoUnit.DAYS.between(LocalDate.parse(cycle.start), LocalDate.parse(log.date)).toInt() + 1 }.getOrNull()
+        doc?.let { "D$it" } ?: log.date.takeLast(5)
+    }
+    ChartCard("1. Pertumbuhan MBW", "Berat rata-rata hasil sampling terhadap DOC (gram).") {
+        if (samples.isEmpty()) ChartEmpty("Belum ada data sampling.")
+        else {
+            MiniLineChart(sampleLabels, listOf(ChartSeries("MBW", samples.map { it.value }, Green)), "gram")
+            Text("MBW terakhir: ${"%.2f".format(samples.last().value)} g • ${samples.last().date}", color = Muted, fontSize = 11.sp)
+        }
+    }
+
+    val feedByDate = rows.filter { it.type == "Pakan" }.groupBy { it.date }.toSortedMap().mapValues { (_, v) -> v.sumOf { it.value } }
+    val feedLabels = feedByDate.keys.map { it.takeLast(5) }
+    val feedDaily = feedByDate.values.toList()
+    val feedCumulative = feedDaily.runningFold(0.0) { acc, v -> acc + v }.drop(1)
+    ChartCard("2. Pakan harian", "Jumlah pakan yang diaplikasikan per hari (kg).") {
+        if (feedDaily.isEmpty()) ChartEmpty("Belum ada catatan Pakan.")
+        else MiniLineChart(feedLabels, listOf(ChartSeries("Pakan harian", feedDaily, Color(0xFF287A59))), "kg")
+    }
+    ChartCard("3. Pakan kumulatif & stok", "Akumulasi pemakaian dan rekonsiliasi stok (kg).") {
+        if (feedCumulative.isEmpty()) ChartEmpty("Belum ada catatan Pakan.")
+        else MiniLineChart(feedLabels, listOf(ChartSeries("Kumulatif", feedCumulative, Color(0xFF3976B8))), "kg")
+        ReportLine("Total pakan diaplikasikan", "${"%.1f".format(feedUsedKg(rows))} kg")
+        ReportLine("Pakan masuk / dibeli", "${"%.1f".format(feedPurchasedKg(rows))} kg")
+        ReportLine("Sisa stok teoritis", "${"%.1f".format(feedStockKg(rows))} kg")
+    }
+
+    val costByDate = rows.filter { it.type.startsWith("Biaya") || it.type == "Stok Pakan Masuk" || it.type == "Stok Awal Pakan" }
+        .groupBy { it.date }.toSortedMap().mapValues { (_, v) -> v.filter { it.type.startsWith("Biaya") }.sumOf { it.value } + feedPurchaseCost(v) }
+    val revenueByDate = rows.groupBy { it.date }.toSortedMap().mapValues { (_, v) -> revenueForLogs(v) }
+    val financeDates = (costByDate.keys + revenueByDate.keys).distinct().sorted()
+    val cumulativeCost = financeDates.runningFold(0.0) { acc, date -> acc + (costByDate[date] ?: 0.0) }.drop(1)
+    val cumulativeRevenue = financeDates.runningFold(0.0) { acc, date -> acc + (revenueByDate[date] ?: 0.0) }.drop(1)
+    val financeLabels = financeDates.map { it.takeLast(5) }
+    ChartCard("4. Keuangan kumulatif", "Perbandingan biaya operasional dan pendapatan tercatat (Rp).") {
+        if (financeDates.isEmpty()) ChartEmpty("Belum ada catatan biaya atau pendapatan.")
+        else MiniLineChart(financeLabels, listOf(
+            ChartSeries("Biaya", cumulativeCost, Color(0xFFC05A48)),
+            ChartSeries("Pendapatan", cumulativeRevenue, Color(0xFF287A59))
+        ), "Rp")
+        ReportLine("Total biaya", "Rp${Rupiah.format(operatingCost(rows))}")
+        ReportLine("Total pendapatan", "Rp${Rupiah.format(revenueForLogs(rows))}")
+        ReportLine("Laba / rugi", "Rp${Rupiah.format(revenueForLogs(rows) - operatingCost(rows))}")
+    }
+
+    val expenseTypes = rows.filter { it.type.startsWith("Biaya") }.groupBy { it.type.removePrefix("Biaya - ") }
+        .mapValues { (_, v) -> v.sumOf { it.value } }.toList().toMutableList()
+    if (feedPurchaseCost(rows) > 0.0) expenseTypes.add("Pembelian pakan" to feedPurchaseCost(rows))
+    val orderedExpenses = expenseTypes.sortedByDescending { it.second }
+    ChartCard("5. Komposisi biaya", "Kategori pengeluaran dari transaksi yang tercatat (Rp).") {
+        if (orderedExpenses.isEmpty()) ChartEmpty("Belum ada transaksi biaya.")
+        else {
+            val maxValue = orderedExpenses.maxOf { it.second }.coerceAtLeast(1.0)
+            orderedExpenses.forEach { (name, amount) ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(name, color = Ink, fontSize = 12.sp)
+                        Text("Rp${Rupiah.format(amount)}", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Canvas(Modifier.fillMaxWidth().height(9.dp)) {
+                        drawLine(Color(0xFFE7ECE8), Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = size.height, cap = StrokeCap.Round)
+                        drawLine(Green, Offset(0f, size.height / 2), Offset(size.width * (amount / maxValue).toFloat().coerceIn(0f, 1f), size.height / 2), strokeWidth = size.height, cap = StrokeCap.Round)
+                    }
+                }
+            }
+        }
+    }
+    Text("Cara membaca: MBW berasal dari sampling; pakan harian/kumulatif dari transaksi Pakan; biaya dan pendapatan dari transaksi keuangan. Pembelian pakan dihitung dari catatan stok agar tidak tercatat dua kali. Grafik tidak mengisi data yang belum ada.", color = Muted, fontSize = 11.sp)
+}
+
+@Composable
+private fun ChartCard(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = Color(0xFFF9FBF9), shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(subtitle, color = Muted, fontSize = 11.sp)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ChartEmpty(message: String) {
+    Text(message, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
+}
+
+@Composable
+private fun MiniLineChart(labels: List<String>, series: List<ChartSeries>, unit: String) {
+    val count = series.maxOfOrNull { it.values.size } ?: 0
+    if (count == 0) return
+    val maxValue = (series.flatMap { it.values }.maxOrNull() ?: 0.0).let { if (it <= 0.0) 1.0 else it * 1.12 }
+    Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+        val left = 8.dp.toPx()
+        val right = size.width - 8.dp.toPx()
+        val top = 10.dp.toPx()
+        val bottom = size.height - 12.dp.toPx()
+        repeat(4) { i ->
+            val y = top + (bottom - top) * i / 3f
+            drawLine(Color(0xFFE3EAE5), Offset(left, y), Offset(right, y), strokeWidth = 1.dp.toPx())
+        }
+        series.forEach { line ->
+            val points = line.values.mapIndexed { index, value ->
+                val x = if (line.values.size <= 1) (left + right) / 2f else left + (right - left) * index / (line.values.size - 1).toFloat()
+                val y = bottom - ((value / maxValue).toFloat().coerceIn(0f, 1f) * (bottom - top))
+                Offset(x, y)
+            }
+            points.zipWithNext().forEach { (a, b) -> drawLine(line.color, a, b, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round) }
+            points.forEach { point -> drawCircle(line.color, radius = 4.dp.toPx(), center = point) }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        series.forEach { line ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Canvas(Modifier.size(9.dp)) { drawCircle(line.color) }
+                Text(line.name, color = Muted, fontSize = 10.sp)
+            }
+        }
+        Text(unit, color = Muted, fontSize = 10.sp)
+    }
+    if (labels.isNotEmpty()) {
+        Text(if (labels.size == 1) labels.first() else "${labels.first()}  •  ${labels[labels.lastIndex / 2]}  •  ${labels.last()}", color = Muted, fontSize = 10.sp)
     }
 }
