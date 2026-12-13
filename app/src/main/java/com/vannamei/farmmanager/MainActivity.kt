@@ -342,8 +342,16 @@ private fun EmptyCard(title: String, desc: String) {
     }
 }
 
-private fun unitFor(type: String) = when (type) {
-    "Pakan" -> "kg"; "Biaya" -> "Rp"; "Sampling" -> "gram"; "Mortalitas" -> "ekor"; "Panen" -> "kg"; else -> ""
+private fun unitFor(type: String) = when {
+    type == "Pakan" || type == "Panen" -> "kg"
+    type.startsWith("Biaya") -> "Rp"
+    type == "Sampling" -> "gram"
+    type == "Mortalitas" -> "ekor"
+    type == "DO" -> "mg/L"
+    type == "pH" -> "pH"
+    type == "Suhu" -> "°C"
+    type == "Salinitas" -> "ppt"
+    else -> ""
 }
 
 @Composable
