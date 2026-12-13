@@ -125,7 +125,8 @@ private fun FarmApp(db: FarmDb) {
     var selectedCycle by remember { mutableStateOf<Cycle?>(null) }
     var showPond by remember { mutableStateOf(false) }
     var showCycle by remember { mutableStateOf(false) }
-    var showLog by remember { mutableStateOf(false) }\n    var editingLog by remember { mutableStateOf<FarmLog?>(null) }
+    var showLog by remember { mutableStateOf(false) }
+    var editingLog by remember { mutableStateOf<FarmLog?>(null) }
     val ponds = remember(refresh) { db.ponds() }
     val cycles = remember(refresh) { db.cycles() }
     val logs = remember(refresh) { db.logs() }
@@ -288,7 +289,8 @@ private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>
                         Text("${log.date} • ${log.value} ${unitFor(log.type)}", color = Ink, fontSize = 14.sp)
                         if (log.note.isNotBlank()) Text(log.note, color = Muted, fontSize = 12.sp)
                     }
-                    IconButton(onClick = { onEdit(log.id) }) { Icon(Icons.Default.Edit, "Edit catatan", tint = Green) }\n                    IconButton(onClick = { onDelete(log.id) }) { Icon(Icons.Default.DeleteOutline, "Hapus catatan", tint = Color(0xFFB34D4D)) }
+                    IconButton(onClick = { onEdit(log.id) }) { Icon(Icons.Default.Edit, "Edit catatan", tint = Green) }
+                    IconButton(onClick = { onDelete(log.id) }) { Icon(Icons.Default.DeleteOutline, "Hapus catatan", tint = Color(0xFFB34D4D)) }
                 }
             }
         }
