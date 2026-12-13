@@ -101,6 +101,10 @@ class FarmDb(context: Context) : SQLiteOpenHelper(context, "vannamei_farm.db", n
         }
         return out
     }
+    fun updateLog(id: Long, type: String, date: String, value: Double, note: String) {
+        val v = ContentValues().apply { put("type", type); put("date", date); put("value", value); put("note", note) }
+        writableDatabase.update("logs", v, "id=?", arrayOf(id.toString()))
+    }
     fun deleteLog(id: Long) { writableDatabase.delete("logs", "id=?", arrayOf(id.toString())) }
 }
 
@@ -121,7 +125,7 @@ private fun FarmApp(db: FarmDb) {
     var selectedCycle by remember { mutableStateOf<Cycle?>(null) }
     var showPond by remember { mutableStateOf(false) }
     var showCycle by remember { mutableStateOf(false) }
-    var showLog by remember { mutableStateOf(false) }
+    var showLog by remember { mutableStateOf(false) }\n    var editingLog by remember { mutableStateOf<FarmLog?>(null) }
     val ponds = remember(refresh) { db.ponds() }
     val cycles = remember(refresh) { db.cycles() }
     val logs = remember(refresh) { db.logs() }
@@ -149,7 +153,7 @@ private fun FarmApp(db: FarmDb) {
             when (tab) {
                 "Beranda" -> Dashboard(Modifier.padding(padding), ponds.size, activeCycles.size, totalFeed, totalCost, activeCycle, { tab = "Kolam"; showPond = true }, { tab = "Catatan"; if (activeCycle != null) showLog = true })
                 "Kolam" -> PondPage(Modifier.padding(padding), ponds, cycles, { selectedPond = it; showCycle = true }, { db.deletePond(it); refresh++ }, { id -> db.closeCycle(id); refresh++ })
-                "Catatan" -> LogPage(Modifier.padding(padding), cycles, logs, { selectedCycle = it }, { db.deleteLog(it); refresh++ }, { if (activeCycle != null) showLog = true })
+                "Catatan" -> LogPage(Modifier.padding(padding), cycles, logs, { selectedCycle = it }, { db.deleteLog(it); refresh++ }, { editingLog = logs.firstOrNull { log -> log.id == it } }, { if (activeCycle != null) showLog = true })
                 else -> ReportPage(Modifier.padding(padding), cycles, logs)
             }
         }
@@ -256,7 +260,7 @@ private fun PondPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle>,
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>, onSelect: (Cycle) -> Unit, onDelete: (Long) -> Unit, onAdd: () -> Unit) {
+private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>, onSelect: (Cycle) -> Unit, onDelete: (Long) -> Unit, onEdit: (Long) -> Unit, onAdd: () -> Unit) {
     var selected by remember { mutableStateOf<Cycle?>(null) }
     val shown = logs.filter { selected == null || it.cycleId == selected!!.id }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -284,7 +288,7 @@ private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>
                         Text("${log.date} • ${log.value} ${unitFor(log.type)}", color = Ink, fontSize = 14.sp)
                         if (log.note.isNotBlank()) Text(log.note, color = Muted, fontSize = 12.sp)
                     }
-                    IconButton(onClick = { onDelete(log.id) }) { Icon(Icons.Default.DeleteOutline, "Hapus catatan", tint = Color(0xFFB34D4D)) }
+                    IconButton(onClick = { onEdit(log.id) }) { Icon(Icons.Default.Edit, "Edit catatan", tint = Green) }\n                    IconButton(onClick = { onDelete(log.id) }) { Icon(Icons.Default.DeleteOutline, "Hapus catatan", tint = Color(0xFFB34D4D)) }
                 }
             }
         }
@@ -388,11 +392,11 @@ private fun CycleDialog(pondName: String, onDismiss: () -> Unit, onSave: (String
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LogDialog(cycleName: String, onDismiss: () -> Unit, onSave: (String, String, Double, String) -> Unit) {
+private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: () -> Unit, onSave: (String, String, Double, String) -> Unit) {
     val types = listOf("Pakan", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya", "Sampling", "Mortalitas", "Panen", "DO", "pH", "Suhu", "Salinitas")
     var type by remember { mutableStateOf(types[0]) }; var expanded by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(LocalDate.now().toString()) }; var value by remember { mutableStateOf("") }; var note by remember { mutableStateOf("") }
-    FormDialog("Catatan • $cycleName", onDismiss, { onSave(type, date, value.toDoubleOrNull() ?: 0.0, note.trim()) }, runCatching { LocalDate.parse(date) }.isSuccess && (value.toDoubleOrNull() ?: 0.0) > 0) {
+    FormDialog(if (initial == null) "Catatan • $cycleName" else "Edit catatan • $cycleName", onDismiss, { onSave(type, date, value.toDoubleOrNull() ?: 0.0, note.trim()) }, runCatching { LocalDate.parse(date) }.isSuccess && (value.toDoubleOrNull() ?: 0.0) > 0) {
         ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
             OutlinedTextField(value = type, onValueChange = {}, readOnly = true, label = { Text("Jenis catatan") }, modifier = Modifier.menuAnchor().fillMaxWidth(), trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
             ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { types.forEach { DropdownMenuItem(text = { Text(it) }, onClick = { type = it; value = ""; expanded = false }) } }
