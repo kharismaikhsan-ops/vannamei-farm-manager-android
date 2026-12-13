@@ -52,6 +52,16 @@ private fun decodeHarvestNote(raw: String): HarvestDetail? = runCatching {
     HarvestDetail(if (json.isNull("mbw")) null else json.getDouble("mbw"), json.optString("grade"), if (json.isNull("price")) null else json.getDouble("price"), json.optString("note"))
 }.getOrNull()
 
+private fun displayLogNote(log: FarmLog): String {
+    val detail = decodeHarvestNote(log.note) ?: return log.note
+    return listOfNotNull(
+        detail.mbw?.let { "MBW ${"%.2f".format(it)} g" },
+        detail.grade.takeIf { it.isNotBlank() }?.let { "Grade $it" },
+        detail.pricePerKg?.let { "Harga Rp${Rupiah.format(it)}/kg" },
+        detail.note.takeIf { it.isNotBlank() }
+    ).joinToString(" • ")
+}
+
 private fun revenueForLogs(rows: List<FarmLog>): Double {
     val manual = rows.filter { it.type.startsWith("Pendapatan") }.sumOf { it.value }
     val harvestSales = rows.filter { it.type.startsWith("Panen") }.sumOf { log ->
@@ -459,7 +469,7 @@ private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>
                     Column(Modifier.weight(1f)) {
                         Text(log.type, color = Green, fontWeight = FontWeight.Bold)
                         Text("${log.date} • ${log.value} ${unitFor(log.type)}", color = Ink, fontSize = 14.sp)
-                        if (log.note.isNotBlank()) Text(log.note, color = Muted, fontSize = 12.sp)
+                        if (log.note.isNotBlank()) Text(displayLogNote(log), color = Muted, fontSize = 12.sp)
                     }
                     IconButton(onClick = { onEdit(log.id) }) { Icon(Icons.Default.Edit, "Edit catatan", tint = Green) }
                     IconButton(onClick = { onDelete(log.id) }) { Icon(Icons.Default.DeleteOutline, "Hapus catatan", tint = Color(0xFFB34D4D)) }
