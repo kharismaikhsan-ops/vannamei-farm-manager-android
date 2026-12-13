@@ -24,7 +24,7 @@ data class CycleMetrics(
 fun calculateCycleMetrics(cycle: Cycle, logs: List<FarmLog>): CycleMetrics {
     val feed = logs.filter { it.type == "Pakan" }.sumOf { it.value }
     val cost = logs.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
-    val harvest = logs.filter { it.type == "Panen" }.sumOf { it.value }
+    val harvest = logs.filter { it.type.startsWith("Panen") }.sumOf { it.value }
     val mortality = logs.filter { it.type == "Mortalitas" }.sumOf { it.value }.toLong()
     val samples = logs.filter { it.type == "Sampling" && it.value > 0.0 }
         .sortedBy { runCatching { LocalDate.parse(it.date) }.getOrNull() ?: LocalDate.MIN }
