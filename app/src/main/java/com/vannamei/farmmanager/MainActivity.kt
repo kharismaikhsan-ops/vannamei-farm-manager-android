@@ -250,6 +250,31 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
         }
         item {
             if (cycle != null) {
+                val today = LocalDate.now().toString()
+                val todayLogs = cycleLogs.filter { it.date == today }
+                val todayFeed = todayLogs.filter { it.type == "Pakan" }.sumOf { it.value }
+                val todayAnco = todayLogs.filter { it.type == "Anco" }.sumOf { it.value }
+                val feedEntries = todayLogs.filter { it.type == "Pakan" }
+                val feedGap = suggestedFeedKg?.minus(todayFeed)
+                Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Pakan & anco hari ini", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(today, color = Muted, fontSize = 12.sp)
+                        ReportLine("Total pakan tercatat", "${"%.2f".format(todayFeed)} kg")
+                        ReportLine("Jumlah sesi pakan", "${feedEntries.size} kali")
+                        ReportLine("Total anco tercatat", "${"%.2f".format(todayAnco)} kg")
+                        if (suggestedFeedKg != null) {
+                            HorizontalDivider()
+                            ReportLine("Estimasi kebutuhan (FR)", "${"%.2f".format(suggestedFeedKg)} kg")
+                            ReportLine("Selisih terhadap estimasi", feedGap?.let { "${if (it >= 0) "Sisa" else "Melebihi"} ${"%.2f".format(kotlin.math.abs(it))} kg" } ?: "—")
+                        }
+                        Text("Catat setiap sesi pemberian sebagai transaksi Pakan terpisah. Isi keterangan dengan jam atau sesi (mis. 07.00 / Pagi 1). Catat anco terpisah dalam kg. Angka ini hanya rekap catatan, bukan instruksi otomatis untuk menambah atau mengurangi pakan.", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        item {
+            if (cycle != null) {
                 val samples = cycleLogs.filter { it.type == "Sampling" && it.value > 0.0 }.sortedByDescending { it.date }
                 Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
