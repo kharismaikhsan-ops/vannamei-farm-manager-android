@@ -297,11 +297,11 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
                                     else -> "—"
                                 }
                             }
-                            ReportLine(waterType, latest?.let { "\${"%.2f".format(it.value)} $unit • \${it.date}" } ?: "Belum ada data")
+                            ReportLine(waterType, latest?.let { "${"%.2f".format(it.value)} $unit • ${it.date}" } ?: "Belum ada data")
                             if (status != null) {
                                 Text(status, color = if (status.startsWith("Dalam")) Green else Color(0xFF9A5B00), fontSize = 11.sp)
                                 readings.take(3).forEachIndexed { index, reading ->
-                                    if (index > 0) ReportLine("  \${reading.date}", "\${"%.2f".format(reading.value)} $unit")
+                                    if (index > 0) ReportLine("  ${reading.date}", "${"%.2f".format(reading.value)} $unit")
                                 }
                             }
                         }
