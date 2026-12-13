@@ -256,10 +256,10 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
                         Text("Pertumbuhan udang", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         val latest = samples.firstOrNull()
                         val progress = latest?.let { (it.value / cycle.target * 100.0).coerceIn(0.0, 100.0) }
-                        ReportLine("Target MBW", "\${"%.1f".format(cycle.target)} gram")
-                        ReportLine("Capaian sampling", latest?.let { "\${"%.2f".format(it.value)} gram" } ?: "Belum ada sampling")
-                        ReportLine("Progres target", progress?.let { "\${"%.1f".format(it)}%" } ?: "—")
-                        ReportLine("ADG dua sampling terakhir", metrics?.adgGramPerDay?.let { "\${"%.3f".format(it)} g/hari" } ?: "Perlu minimal 2 sampling berbeda tanggal")
+                        ReportLine("Target MBW", "${"%.1f".format(cycle.target)} gram")
+                        ReportLine("Capaian sampling", latest?.let { "${"%.2f".format(it.value)} gram" } ?: "Belum ada sampling")
+                        ReportLine("Progres target", progress?.let { "${"%.1f".format(it)}%" } ?: "—")
+                        ReportLine("ADG dua sampling terakhir", metrics?.adgGramPerDay?.let { "${"%.3f".format(it)} g/hari" } ?: "Perlu minimal 2 sampling berbeda tanggal")
                         HorizontalDivider()
                         Text("Riwayat sampling terbaru", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         if (samples.isEmpty()) {
@@ -267,7 +267,7 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
                         } else {
                             samples.take(5).forEach { sample ->
                                 val doc = runCatching { ChronoUnit.DAYS.between(LocalDate.parse(cycle.start), LocalDate.parse(sample.date)).toInt() + 1 }.getOrNull()
-                                ReportLine("\${sample.date}\${doc?.let { " • DOC $it" } ?: ""}", "\${"%.2f".format(sample.value)} g")
+                                ReportLine("${sample.date}${doc?.let { " • DOC $it" } ?: ""}", "${"%.2f".format(sample.value)} g")
                             }
                         }
                         Text("ADG dihitung dari dua sampling terakhir pada tanggal berbeda. Hasil bergantung pada konsistensi metode dan jumlah sampel.", color = Muted, fontSize = 11.sp)
