@@ -152,7 +152,7 @@ private fun FarmApp(db: FarmDb) {
             }
         ) { padding ->
             when (tab) {
-                "Beranda" -> Dashboard(Modifier.padding(padding), ponds.size, activeCycles.size, totalFeed, totalCost, activeCycle, { tab = "Kolam"; showPond = true }, { tab = "Catatan"; if (activeCycle != null) showLog = true })
+                "Beranda" -> Dashboard(Modifier.padding(padding), ponds.size, activeCycles.size, totalFeed, totalCost, activeCycle, logs.filter { it.cycleId == activeCycle?.id }, { tab = "Kolam"; showPond = true }, { tab = "Catatan"; if (activeCycle != null) showLog = true })
                 "Kolam" -> PondPage(Modifier.padding(padding), ponds, cycles, { selectedPond = it; showCycle = true }, { db.deletePond(it); refresh++ }, { id -> db.closeCycle(id); refresh++ })
                 "Catatan" -> LogPage(Modifier.padding(padding), cycles, logs, { selectedCycle = it }, { db.deleteLog(it); refresh++ }, { id -> editingLog = logs.firstOrNull { log -> log.id == id } }, { target -> if (target != null || activeCycle != null) { selectedCycle = target ?: activeCycle; editingLog = null; showLog = true } })
                 else -> ReportPage(Modifier.padding(padding), cycles, logs)
@@ -183,7 +183,10 @@ private fun FarmApp(db: FarmDb) {
 }
 
 @Composable
-private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed: Double, cost: Double, cycle: Cycle?, addPond: () -> Unit, addLog: () -> Unit) {
+private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed: Double, cost: Double, cycle: Cycle?, cycleLogs: List<FarmLog>, addPond: () -> Unit, addLog: () -> Unit) {
+    var frPercent by remember(cycle?.id) { mutableFloatStateOf(3.0f) }
+    val metrics = cycle?.let { calculateCycleMetrics(it, cycleLogs) }
+    val suggestedFeedKg = metrics?.estimatedBiomassKg?.let { it * frPercent / 100.0 }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Text("Selamat datang", color = Muted, fontSize = 13.sp)
@@ -210,6 +213,39 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatCard("Total pakan", "${"%.1f".format(feed)} kg", Icons.Default.Restaurant, Modifier.weight(1f))
                 StatCard("Total biaya", "Rp${Rupiah.format(cost)}", Icons.Default.Payments, Modifier.weight(1f))
+            }
+        }
+        item {
+            if (cycle != null && metrics != null) {
+                Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("Kalkulator kebutuhan pakan", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("Perkiraan berdasarkan populasi tersisa dan MBW sampling terakhir.", color = Muted, fontSize = 12.sp)
+                        ReportLine("Populasi estimasi", "${Rupiah.format(metrics.estimatedPopulation ?: 0)} ekor")
+                        ReportLine("MBW terakhir", metrics.lastMbwGram?.let { "${"%.2f".format(it)} gram" } ?: "Belum ada sampling")
+                        ReportLine("Biomassa estimasi", metrics.estimatedBiomassKg?.let { "${"%.1f".format(it)} kg" } ?: "Belum bisa dihitung")
+                        HorizontalDivider()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("FR harian", modifier = Modifier.weight(1f), color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text("${"%.1f".format(frPercent)}%", color = Green, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(value = frPercent, onValueChange = { frPercent = it }, valueRange = 0.5f..8.0f)
+                        Surface(color = Pale, shape = RoundedCornerShape(12.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                Text("Estimasi pakan harian", color = Muted, fontSize = 12.sp)
+                                Text(suggestedFeedKg?.let { "${"%.2f".format(it)} kg/hari" } ?: "Masukkan data sampling MBW", color = Green, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text("Catatan: FR adalah asumsi yang dapat bro atur. Sesuaikan dengan respons anco, kualitas air, nafsu makan, dan kondisi udang. Estimasi populasi hanya akurat jika mortalitas dicatat konsisten.", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            } else {
+                Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Kalkulator kebutuhan pakan", color = Ink, fontWeight = FontWeight.Bold)
+                        Text("Buat siklus dan masukkan sampling MBW untuk menghitung estimasi biomassa serta kebutuhan pakan.", color = Muted, fontSize = 12.sp)
+                    }
+                }
             }
         }
         item { Text("Tips: catat pakan, sampling, dan biaya setiap hari agar laporan siklus lebih akurat.", color = Muted, fontSize = 12.sp) }
