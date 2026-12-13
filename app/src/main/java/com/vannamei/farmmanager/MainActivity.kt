@@ -154,7 +154,7 @@ private fun FarmApp(db: FarmDb) {
             when (tab) {
                 "Beranda" -> Dashboard(Modifier.padding(padding), ponds.size, activeCycles.size, totalFeed, totalCost, activeCycle, { tab = "Kolam"; showPond = true }, { tab = "Catatan"; if (activeCycle != null) showLog = true })
                 "Kolam" -> PondPage(Modifier.padding(padding), ponds, cycles, { selectedPond = it; showCycle = true }, { db.deletePond(it); refresh++ }, { id -> db.closeCycle(id); refresh++ })
-                "Catatan" -> LogPage(Modifier.padding(padding), cycles, logs, { selectedCycle = it }, { db.deleteLog(it); refresh++ }, { editingLog = logs.firstOrNull { log -> log.id == it } }, { if (activeCycle != null) showLog = true })
+                "Catatan" -> LogPage(Modifier.padding(padding), cycles, logs, { selectedCycle = it }, { db.deleteLog(it); refresh++ }, { id -> editingLog = logs.firstOrNull { log -> log.id == id } }, { if (activeCycle != null) { editingLog = null; showLog = true } })
                 else -> ReportPage(Modifier.padding(padding), cycles, logs)
             }
         }
@@ -164,9 +164,21 @@ private fun FarmApp(db: FarmDb) {
         val pond = selectedPond
         if (pond != null) CycleDialog(pond.name, onDismiss = { showCycle = false }, onSave = { n,d,s,t -> db.addCycle(pond.id,n,d,s,t); refresh++; showCycle = false })
     }
-    if (showLog) {
-        val cycle = activeCycle
-        if (cycle != null) LogDialog(cycle.name, onDismiss = { showLog = false }, onSave = { type,date,value,note -> db.addLog(cycle.id,type,date,value,note); refresh++; showLog = false })
+    if (showLog || editingLog != null) {
+        val logToEdit = editingLog
+        val cycle = if (logToEdit != null) cycles.firstOrNull { it.id == logToEdit.cycleId } else activeCycle
+        if (cycle != null) LogDialog(
+            cycle.name,
+            initial = logToEdit,
+            onDismiss = { showLog = false; editingLog = null },
+            onSave = { type, date, value, note ->
+                if (logToEdit != null) db.updateLog(logToEdit.id, type, date, value, note)
+                else db.addLog(cycle.id, type, date, value, note)
+                refresh++
+                showLog = false
+                editingLog = null
+            }
+        )
     }
 }
 
@@ -396,8 +408,11 @@ private fun CycleDialog(pondName: String, onDismiss: () -> Unit, onSave: (String
 @Composable
 private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: () -> Unit, onSave: (String, String, Double, String) -> Unit) {
     val types = listOf("Pakan", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya", "Sampling", "Mortalitas", "Panen", "DO", "pH", "Suhu", "Salinitas")
-    var type by remember { mutableStateOf(types[0]) }; var expanded by remember { mutableStateOf(false) }
-    var date by remember { mutableStateOf(LocalDate.now().toString()) }; var value by remember { mutableStateOf("") }; var note by remember { mutableStateOf("") }
+    var type by remember(initial?.id) { mutableStateOf(initial?.type?.takeIf { it in types } ?: types[0]) }
+    var expanded by remember { mutableStateOf(false) }
+    var date by remember(initial?.id) { mutableStateOf(initial?.date ?: LocalDate.now().toString()) }
+    var value by remember(initial?.id) { mutableStateOf(initial?.value?.toString() ?: "") }
+    var note by remember(initial?.id) { mutableStateOf(initial?.note ?: "") }
     FormDialog(if (initial == null) "Catatan • $cycleName" else "Edit catatan • $cycleName", onDismiss, { onSave(type, date, value.toDoubleOrNull() ?: 0.0, note.trim()) }, runCatching { LocalDate.parse(date) }.isSuccess && (value.toDoubleOrNull() ?: 0.0) > 0) {
         ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
             OutlinedTextField(value = type, onValueChange = {}, readOnly = true, label = { Text("Jenis catatan") }, modifier = Modifier.menuAnchor().fillMaxWidth(), trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
