@@ -81,10 +81,10 @@ private fun displayLogNote(log: FarmLog): String {
     ).joinToString(" • ")
 }
 
-private fun feedPurchasedKg(rows: List<FarmLog>) = rows.filter { it.type == "Stok Pakan Masuk" }.sumOf { it.value }
+private fun feedPurchasedKg(rows: List<FarmLog>) = rows.filter { it.type == "Stok Pakan Masuk" || it.type == "Stok Awal Pakan" }.sumOf { it.value }
 private fun feedUsedKg(rows: List<FarmLog>) = rows.filter { it.type == "Pakan" }.sumOf { it.value }
 private fun feedStockKg(rows: List<FarmLog>) = feedPurchasedKg(rows) - feedUsedKg(rows)
-private fun feedPurchaseCost(rows: List<FarmLog>) = rows.filter { it.type == "Stok Pakan Masuk" }.sumOf { decodeFeedPurchaseNote(it.note)?.totalCost ?: 0.0 }
+private fun feedPurchaseCost(rows: List<FarmLog>) = rows.filter { it.type == "Stok Pakan Masuk" || it.type == "Stok Awal Pakan" }.sumOf { decodeFeedPurchaseNote(it.note)?.totalCost ?: 0.0 }
 private fun operatingCost(rows: List<FarmLog>) = rows.filter { it.type.startsWith("Biaya") }.sumOf { it.value } + feedPurchaseCost(rows)
 
 private fun revenueForLogs(rows: List<FarmLog>): Double {
@@ -640,7 +640,7 @@ private fun EmptyCard(title: String, desc: String) {
 }
 
 private fun unitFor(type: String) = when {
-    type == "Pakan" || type == "Stok Pakan Masuk" || type == "Anco" || type.startsWith("Panen") -> "kg"
+    type == "Pakan" || type == "Stok Pakan Masuk" || type == "Stok Awal Pakan" || type == "Anco" || type.startsWith("Panen") -> "kg"
     type.startsWith("Perlakuan") -> "dosis"
     type.startsWith("Biaya") || type.startsWith("Pendapatan") -> "Rp"
     type == "Sampling" -> "gram"
@@ -687,7 +687,7 @@ private fun CycleDialog(pondName: String, onDismiss: () -> Unit, onSave: (String
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: () -> Unit, onSave: (String, String, Double, String) -> Unit) {
-    val types = listOf("Pakan", "Stok Pakan Masuk", "Anco", "Sampling", "Mortalitas", "Perlakuan - Probiotik", "Perlakuan - Obat", "Perlakuan - Mineral", "DO", "pH", "Suhu", "Salinitas", "Panen", "Panen Parsial", "Panen Akhir", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya", "Pendapatan - Penjualan")
+    val types = listOf("Pakan", "Stok Pakan Masuk", "Stok Awal Pakan", "Anco", "Sampling", "Mortalitas", "Perlakuan - Probiotik", "Perlakuan - Obat", "Perlakuan - Mineral", "DO", "pH", "Suhu", "Salinitas", "Panen", "Panen Parsial", "Panen Akhir", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya", "Pendapatan - Penjualan")
     var type by remember(initial?.id) { mutableStateOf(initial?.type?.takeIf { it in types } ?: types[0]) }
     var expanded by remember { mutableStateOf(false) }
     var date by remember(initial?.id) { mutableStateOf(initial?.date ?: LocalDate.now().toString()) }
@@ -698,7 +698,7 @@ private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: ()
     var harvestPrice by remember(initial?.id) { mutableStateOf(decodeHarvestNote(initial?.note ?: "")?.pricePerKg?.toString() ?: "") }
     var feedPurchaseCostText by remember(initial?.id) { mutableStateOf(decodeFeedPurchaseNote(initial?.note ?: "")?.totalCost?.toString() ?: "") }
     var feedSupplier by remember(initial?.id) { mutableStateOf(decodeFeedPurchaseNote(initial?.note ?: "")?.supplier ?: "") }
-    val isFeedPurchase = type == "Stok Pakan Masuk"
+    val isFeedPurchase = type == "Stok Pakan Masuk" || type == "Stok Awal Pakan"
     val isHarvest = type.startsWith("Panen")
     val detailValid = (harvestMbw.isBlank() || (harvestMbw.toDoubleOrNull() ?: 0.0) > 0) && (harvestPrice.isBlank() || (harvestPrice.toDoubleOrNull() ?: 0.0) > 0)
     val storedNote = when {
@@ -706,7 +706,7 @@ private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: ()
         isFeedPurchase -> encodeFeedPurchaseNote(feedPurchaseCostText.toDoubleOrNull() ?: 0.0, listOf(feedSupplier.trim(), note.trim()).filter { it.isNotBlank() }.joinToString(" • "))
         else -> note.trim()
     }
-    val feedPurchaseValid = !isFeedPurchase || (feedPurchaseCostText.toDoubleOrNull() ?: 0.0) > 0
+    val feedPurchaseValid = when (type) { "Stok Pakan Masuk" -> (feedPurchaseCostText.toDoubleOrNull() ?: 0.0) > 0; "Stok Awal Pakan" -> feedPurchaseCostText.isBlank() || (feedPurchaseCostText.toDoubleOrNull() ?: -1.0) >= 0; else -> true }
     FormDialog(if (initial == null) "Catatan • $cycleName" else "Edit catatan • $cycleName", onDismiss, { onSave(type, date, value.toDoubleOrNull() ?: 0.0, storedNote) }, runCatching { LocalDate.parse(date) }.isSuccess && (value.toDoubleOrNull() ?: 0.0) > 0 && (!isHarvest || detailValid) && feedPurchaseValid) {
         ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
             OutlinedTextField(value = type, onValueChange = {}, readOnly = true, label = { Text("Jenis catatan") }, modifier = Modifier.menuAnchor().fillMaxWidth(), trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) })
@@ -717,9 +717,9 @@ private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: ()
         if (isFeedPurchase) {
             HorizontalDivider()
             Text("Detail pembelian pakan", color = Green, fontWeight = FontWeight.Bold)
-            InputField("Total nilai pembelian (Rp)", feedPurchaseCostText, { feedPurchaseCostText = it }, true)
+            InputField(if (type == "Stok Awal Pakan") "Nilai stok awal (Rp, opsional)" else "Total nilai pembelian (Rp)", feedPurchaseCostText, { feedPurchaseCostText = it }, true)
             InputField("Supplier / nomor nota (opsional)", feedSupplier, { feedSupplier = it })
-            Text("Jumlah kg diisi pada kolom Nilai di atas. Nilai pembelian otomatis masuk biaya operasional dan stok pakan masuk.", color = Muted, fontSize = 11.sp)
+            Text(if (type == "Stok Awal Pakan") "Masukkan jumlah kg stok yang sudah tersedia saat mulai memakai aplikasi. Nilai rupiah opsional; jika diisi akan masuk biaya operasional." else "Jumlah kg diisi pada kolom Nilai di atas. Nilai pembelian otomatis masuk biaya operasional dan stok pakan masuk.", color = Muted, fontSize = 11.sp)
         }
         if (isHarvest) {
             HorizontalDivider()
