@@ -154,7 +154,7 @@ private fun FarmApp(db: FarmDb) {
             when (tab) {
                 "Beranda" -> Dashboard(Modifier.padding(padding), ponds.size, activeCycles.size, totalFeed, totalCost, activeCycle, { tab = "Kolam"; showPond = true }, { tab = "Catatan"; if (activeCycle != null) showLog = true })
                 "Kolam" -> PondPage(Modifier.padding(padding), ponds, cycles, { selectedPond = it; showCycle = true }, { db.deletePond(it); refresh++ }, { id -> db.closeCycle(id); refresh++ })
-                "Catatan" -> LogPage(Modifier.padding(padding), cycles, logs, { selectedCycle = it }, { db.deleteLog(it); refresh++ }, { id -> editingLog = logs.firstOrNull { log -> log.id == id } }, { if (activeCycle != null) { editingLog = null; showLog = true } })
+                "Catatan" -> LogPage(Modifier.padding(padding), cycles, logs, { selectedCycle = it }, { db.deleteLog(it); refresh++ }, { id -> editingLog = logs.firstOrNull { log -> log.id == id } }, { target -> if (target != null || activeCycle != null) { selectedCycle = target ?: activeCycle; editingLog = null; showLog = true } })
                 else -> ReportPage(Modifier.padding(padding), cycles, logs)
             }
         }
@@ -166,7 +166,7 @@ private fun FarmApp(db: FarmDb) {
     }
     if (showLog || editingLog != null) {
         val logToEdit = editingLog
-        val cycle = if (logToEdit != null) cycles.firstOrNull { it.id == logToEdit.cycleId } else activeCycle
+        val cycle = if (logToEdit != null) cycles.firstOrNull { it.id == logToEdit.cycleId } else selectedCycle?.takeIf { it.status == "Aktif" } ?: activeCycle
         if (cycle != null) LogDialog(
             cycle.name,
             initial = logToEdit,
@@ -194,7 +194,7 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("SIKLUS AKTIF", color = Color(0xFFC8E3D5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text(cycle?.name ?: "Belum ada siklus aktif", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text(if (cycle != null) "Mulai: ${cycle.start} • Tebar: ${Rupiah.format(cycle.seed)} ekor" else "Tambahkan kolam lalu buat siklus budidaya pertama.", color = Color(0xFFE1EEE7), fontSize = 12.sp)
+                    Text(if (cycle != null) "DOC ${runCatching { ChronoUnit.DAYS.between(LocalDate.parse(cycle.start), LocalDate.now()).toInt() + 1 }.getOrNull()?.coerceAtLeast(1) ?: "—"} • Mulai: ${cycle.start} • Tebar: ${Rupiah.format(cycle.seed)} ekor" else "Tambahkan kolam lalu buat siklus budidaya pertama.", color = Color(0xFFE1EEE7), fontSize = 12.sp)
                     if (cycle == null) Button(onClick = addPond, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Green)) { Text("Tambah kolam") }
                     else OutlinedButton(onClick = addLog, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text("Catat kegiatan hari ini") }
                 }
@@ -273,7 +273,7 @@ private fun PondPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle>,
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>, onSelect: (Cycle) -> Unit, onDelete: (Long) -> Unit, onEdit: (Long) -> Unit, onAdd: () -> Unit) {
+private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>, onSelect: (Cycle) -> Unit, onDelete: (Long) -> Unit, onEdit: (Long) -> Unit, onAdd: (Cycle?) -> Unit) {
     var selected by remember { mutableStateOf<Cycle?>(null) }
     val shown = logs.filter { selected == null || it.cycleId == selected!!.id }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -290,7 +290,7 @@ private fun LogPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmLog>
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), enabled = cycles.any { it.status == "Aktif" }) { Icon(Icons.Default.Add, null); Text("Tambah catatan") }
+            Button(onClick = { onAdd(selected) }, modifier = Modifier.fillMaxWidth(), enabled = (selected?.status == "Aktif") || (selected == null && cycles.any { it.status == "Aktif" })) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(if (selected != null) "Tambah catatan • ${selected!!.name}" else "Tambah catatan") }
         }
         if (shown.isEmpty()) item { EmptyCard("Belum ada catatan", "Catat pakan, biaya, sampling, mortalitas, atau panen.") }
         items(shown, key = { it.id }) { log ->
@@ -317,7 +317,7 @@ private fun ReportPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmL
             val rows = logs.filter { it.cycleId == c.id }
             val feed = rows.filter { it.type == "Pakan" }.sumOf { it.value }
             val cost = rows.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
-            val harvest = rows.filter { it.type == "Panen" }.sumOf { it.value }
+            val harvest = rows.filter { it.type.startsWith("Panen") }.sumOf { it.value }
             val mortality = rows.filter { it.type == "Mortalitas" }.sumOf { it.value }
             val sample = rows.filter { it.type == "Sampling" }.lastOrNull()
             Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
@@ -361,7 +361,8 @@ private fun EmptyCard(title: String, desc: String) {
 }
 
 private fun unitFor(type: String) = when {
-    type == "Pakan" || type == "Panen" -> "kg"
+    type == "Pakan" || type == "Anco" || type.startsWith("Panen") -> "kg"
+    type.startsWith("Perlakuan") -> "dosis"
     type.startsWith("Biaya") -> "Rp"
     type == "Sampling" -> "gram"
     type == "Mortalitas" -> "ekor"
@@ -407,7 +408,7 @@ private fun CycleDialog(pondName: String, onDismiss: () -> Unit, onSave: (String
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: () -> Unit, onSave: (String, String, Double, String) -> Unit) {
-    val types = listOf("Pakan", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya", "Sampling", "Mortalitas", "Panen", "DO", "pH", "Suhu", "Salinitas")
+    val types = listOf("Pakan", "Anco", "Sampling", "Mortalitas", "Perlakuan - Probiotik", "Perlakuan - Obat", "Perlakuan - Mineral", "DO", "pH", "Suhu", "Salinitas", "Panen Parsial", "Panen Akhir", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya")
     var type by remember(initial?.id) { mutableStateOf(initial?.type?.takeIf { it in types } ?: types[0]) }
     var expanded by remember { mutableStateOf(false) }
     var date by remember(initial?.id) { mutableStateOf(initial?.date ?: LocalDate.now().toString()) }
@@ -421,6 +422,6 @@ private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: ()
         InputField("Tanggal (YYYY-MM-DD)", date, { date = it })
         InputField("Nilai (${unitFor(type)})", value, { value = it }, true)
         InputField("Keterangan (opsional)", note, { note = it })
-        Text("Pakan/panen=kg, biaya=rupiah, sampling=MBW gram, mortalitas=ekor, DO=mg/L, suhu=°C, salinitas=ppt. Catat satu nilai per entri.", color = Muted, fontSize = 11.sp)
+        Text("Pakan/anco/panen=kg; biaya=rupiah; sampling=MBW gram; mortalitas=ekor; perlakuan=dosis sesuai catatan produk; DO=mg/L; pH; suhu=°C; salinitas=ppt. Satu nilai per catatan.", color = Muted, fontSize = 11.sp)
     }
 }
