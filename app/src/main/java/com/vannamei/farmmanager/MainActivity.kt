@@ -212,6 +212,7 @@ private fun StatCard(title: String, value: String, icon: androidx.compose.ui.gra
 
 @Composable
 private fun PondPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle>, onCycle: (Pond) -> Unit, onDelete: (Long) -> Unit, onClose: (Long) -> Unit) {
+    var pendingDelete by remember { mutableStateOf<Pond?>(null) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Daftar kolam", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold); Text("${ponds.size} kolam terdaftar", color = Muted) }
         if (ponds.isEmpty()) item { EmptyCard("Belum ada kolam", "Tekan tombol + untuk menambahkan data kolam.") }
@@ -224,7 +225,7 @@ private fun PondPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle>,
                             Text(pond.name, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             Text("${pond.area} m² • ${pond.location.ifBlank { "Lokasi belum diisi" }}", color = Muted, fontSize = 12.sp)
                         }
-                        IconButton(onClick = { onDelete(pond.id) }) { Icon(Icons.Default.DeleteOutline, "Hapus kolam", tint = Color(0xFFB34D4D)) }
+                        IconButton(onClick = { pendingDelete = pond }) { Icon(Icons.Default.DeleteOutline, "Hapus kolam", tint = Color(0xFFB34D4D)) }
                     }
                     Text("Siklus: ${pondCycles.size}", color = Muted, fontSize = 12.sp)
                     pondCycles.take(3).forEach { c ->
@@ -237,6 +238,19 @@ private fun PondPage(modifier: Modifier, ponds: List<Pond>, cycles: List<Cycle>,
                 }
             }
         }
+    }
+    pendingDelete?.let { pond ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Hapus ${pond.name}?") },
+            text = { Text("Semua siklus dan catatan di kolam ini juga akan dihapus. Tindakan ini tidak dapat dibatalkan.") },
+            confirmButton = {
+                TextButton(onClick = { onDelete(pond.id); pendingDelete = null }) {
+                    Text("Hapus", color = Color(0xFFB34D4D))
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Batal") } }
+        )
     }
 }
 
