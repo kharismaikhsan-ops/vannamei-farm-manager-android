@@ -692,7 +692,7 @@ private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: ()
     var expanded by remember { mutableStateOf(false) }
     var date by remember(initial?.id) { mutableStateOf(initial?.date ?: LocalDate.now().toString()) }
     var value by remember(initial?.id) { mutableStateOf(initial?.value?.toString() ?: "") }
-    var note by remember(initial?.id) { mutableStateOf(decodeFeedPurchaseNote(initial?.note ?: "")?.supplier ?: decodeHarvestNote(initial?.note ?: "")?.note ?: initial?.note ?: "") }
+    var note by remember(initial?.id) { mutableStateOf(if (decodeFeedPurchaseNote(initial?.note ?: "") != null) "" else decodeHarvestNote(initial?.note ?: "")?.note ?: initial?.note ?: "") }
     var harvestMbw by remember(initial?.id) { mutableStateOf(decodeHarvestNote(initial?.note ?: "")?.mbw?.toString() ?: "") }
     var harvestGrade by remember(initial?.id) { mutableStateOf(decodeHarvestNote(initial?.note ?: "")?.grade ?: "") }
     var harvestPrice by remember(initial?.id) { mutableStateOf(decodeHarvestNote(initial?.note ?: "")?.pricePerKg?.toString() ?: "") }
