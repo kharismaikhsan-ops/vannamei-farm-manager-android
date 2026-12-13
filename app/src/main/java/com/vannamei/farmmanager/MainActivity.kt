@@ -248,6 +248,33 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
                 }
             }
         }
+        item {
+            if (cycle != null) {
+                val samples = cycleLogs.filter { it.type == "Sampling" && it.value > 0.0 }.sortedByDescending { it.date }
+                Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Pertumbuhan udang", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        val latest = samples.firstOrNull()
+                        val progress = latest?.let { (it.value / cycle.target * 100.0).coerceIn(0.0, 100.0) }
+                        ReportLine("Target MBW", "\${"%.1f".format(cycle.target)} gram")
+                        ReportLine("Capaian sampling", latest?.let { "\${"%.2f".format(it.value)} gram" } ?: "Belum ada sampling")
+                        ReportLine("Progres target", progress?.let { "\${"%.1f".format(it)}%" } ?: "—")
+                        ReportLine("ADG dua sampling terakhir", metrics?.adgGramPerDay?.let { "\${"%.3f".format(it)} g/hari" } ?: "Perlu minimal 2 sampling berbeda tanggal")
+                        HorizontalDivider()
+                        Text("Riwayat sampling terbaru", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        if (samples.isEmpty()) {
+                            Text("Belum ada data. Tambahkan catatan jenis Sampling untuk mulai memantau pertumbuhan.", color = Muted, fontSize = 12.sp)
+                        } else {
+                            samples.take(5).forEach { sample ->
+                                val doc = runCatching { ChronoUnit.DAYS.between(LocalDate.parse(cycle.start), LocalDate.parse(sample.date)).toInt() + 1 }.getOrNull()
+                                ReportLine("\${sample.date}\${doc?.let { " • DOC $it" } ?: ""}", "\${"%.2f".format(sample.value)} g")
+                            }
+                        }
+                        Text("ADG dihitung dari dua sampling terakhir pada tanggal berbeda. Hasil bergantung pada konsistensi metode dan jumlah sampel.", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
         item { Text("Tips: catat pakan, sampling, dan biaya setiap hari agar laporan siklus lebih akurat.", color = Muted, fontSize = 12.sp) }
     }
 }
