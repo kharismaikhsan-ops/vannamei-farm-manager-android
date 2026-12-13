@@ -33,10 +33,18 @@ import java.time.temporal.ChronoUnit
 import java.text.NumberFormat
 import java.util.Locale
 
-private val Green = Color(0xFF145A45)
-private val Pale = Color(0xFFE8F3EE)
-private val Ink = Color(0xFF172B25)
-private val Muted = Color(0xFF718078)
+private val Green = Color(0xFF087F73)
+private val DeepTeal = Color(0xFF075B55)
+private val OceanBlue = Color(0xFF2878A8)
+private val Aqua = Color(0xFF42B8A5)
+private val Pale = Color(0xFFE3F5F1)
+private val Ink = Color(0xFF18323A)
+private val Muted = Color(0xFF71858A)
+private val AppBackground = Color(0xFFF2F7F8)
+private val SoftBlue = Color(0xFFE8F2FA)
+private val SoftMint = Color(0xFFE5F5F0)
+private val SoftAmber = Color(0xFFFFF3DE)
+private val SoftViolet = Color(0xFFF0EDFA)
 private val Rupiah = NumberFormat.getNumberInstance(Locale("id", "ID"))
 
 data class Pond(val id: Long, val name: String, val area: Double, val location: String)
@@ -195,21 +203,21 @@ private fun FarmApp(db: FarmDb) {
     val activeCycle = selectedCycle?.takeIf { it.status == "Aktif" } ?: activeCycles.firstOrNull()
     val totalFeed = logs.filter { it.type == "Pakan" }.sumOf { it.value }
     val totalCost = operatingCost(logs)
-    MaterialTheme(colorScheme = lightColorScheme(primary = Green, secondary = Color(0xFF72A88C), background = Color(0xFFF6F8F6), surface = Color.White)) {
+    MaterialTheme(colorScheme = lightColorScheme(primary = Green, onPrimary = Color.White, secondary = OceanBlue, onSecondary = Color.White, tertiary = Aqua, background = AppBackground, surface = Color.White, surfaceVariant = SoftMint)) {
         Scaffold(
-            containerColor = Color(0xFFF6F8F6),
-            topBar = { CenterAlignedTopAppBar(title = { Text("Vannamei Farm Manager", fontWeight = FontWeight.Bold, fontSize = 17.sp) }) },
+            containerColor = AppBackground,
+            topBar = { CenterAlignedTopAppBar(colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = AppBackground, titleContentColor = DeepTeal), title = { Text("Vannamei Farm Manager", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }) },
             bottomBar = {
-                NavigationBar(containerColor = Color.White) {
+                NavigationBar(containerColor = Color.White, contentColor = DeepTeal, tonalElevation = 8.dp) {
                     listOf("Beranda" to Icons.Default.Home, "Kolam" to Icons.Default.Water, "Catatan" to Icons.Default.EditNote, "Laporan" to Icons.Default.BarChart).forEach { (label, icon) ->
-                        NavigationBarItem(selected = tab == label, onClick = { tab = label }, icon = { Icon(icon, null) }, label = { Text(label) })
+                        NavigationBarItem(selected = tab == label, onClick = { tab = label }, colors = NavigationBarItemDefaults.colors(selectedIconColor = DeepTeal, selectedTextColor = DeepTeal, indicatorColor = Pale, unselectedIconColor = Muted, unselectedTextColor = Muted), icon = { Icon(icon, null) }, label = { Text(label) })
                     }
                 }
             },
             floatingActionButton = {
                 if (tab != "Beranda") FloatingActionButton(onClick = {
                     when (tab) { "Kolam" -> showPond = true; "Catatan" -> if (activeCycle != null) showLog = true else tab = "Kolam"; else -> Unit }
-                }, containerColor = Green, contentColor = Color.White) { Icon(Icons.Default.Add, "Tambah") }
+                }, containerColor = DeepTeal, contentColor = Color.White) { Icon(Icons.Default.Add, "Tambah") }
             }
         ) { padding ->
             when (tab) {
@@ -250,11 +258,21 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
     val suggestedFeedKg = metrics?.estimatedBiomassKg?.let { it * frPercent / 100.0 }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Text("Selamat datang", color = Muted, fontSize = 13.sp)
-            Text("Pantau tambak lebih mudah.", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Surface(color = DeepTeal, shape = RoundedCornerShape(22.dp), tonalElevation = 3.dp) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("AQUACULTURE CONTROL CENTER", color = Color(0xFF9DE4D8), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
+                        Text("Pantau tambak lebih mudah.", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Data operasional dalam satu dashboard.", color = Color(0xFFD1E9E6), fontSize = 11.sp)
+                    }
+                    Surface(color = Color(0xFF147E75), shape = RoundedCornerShape(18.dp)) {
+                        Icon(Icons.Default.Water, null, tint = Color.White, modifier = Modifier.padding(13.dp).size(30.dp))
+                    }
+                }
+            }
         }
         item {
-            Surface(color = Green, shape = RoundedCornerShape(22.dp)) {
+            Surface(color = DeepTeal, shape = RoundedCornerShape(22.dp), tonalElevation = 4.dp) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("SIKLUS AKTIF", color = Color(0xFFC8E3D5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text(cycle?.name ?: "Belum ada siklus aktif", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
@@ -278,7 +296,7 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
         }
         item {
             if (cycle != null && metrics != null) {
-                Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
+                Surface(color = Color.White, shape = RoundedCornerShape(18.dp), tonalElevation = 1.dp) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Text("Kalkulator kebutuhan pakan", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Text("Perkiraan berdasarkan populasi tersisa dan MBW sampling terakhir.", color = Muted, fontSize = 12.sp)
@@ -291,7 +309,7 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
                             Text("${"%.1f".format(frPercent)}%", color = Green, fontWeight = FontWeight.Bold)
                         }
                         Slider(value = frPercent, onValueChange = { frPercent = it }, valueRange = 0.5f..8.0f)
-                        Surface(color = Pale, shape = RoundedCornerShape(12.dp)) {
+                        Surface(color = SoftMint, shape = RoundedCornerShape(12.dp)) {
                             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                                 Text("Estimasi pakan harian", color = Muted, fontSize = 12.sp)
                                 Text(suggestedFeedKg?.let { "${"%.2f".format(it)} kg/hari" } ?: "Masukkan data sampling MBW", color = Green, fontSize = 23.sp, fontWeight = FontWeight.Bold)
@@ -433,11 +451,28 @@ private fun Dashboard(modifier: Modifier, pondCount: Int, activeCount: Int, feed
 
 @Composable
 private fun StatCard(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
-    Surface(modifier, color = Color.White, shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(icon, null, tint = Green)
-            Text(value, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(title, color = Muted, fontSize = 12.sp)
+    val accent = when (title) {
+        "Total kolam" -> OceanBlue
+        "Siklus aktif" -> Green
+        "Total pakan" -> Color(0xFFB7791F)
+        else -> Color(0xFF8064B5)
+    }
+    val tint = when (title) {
+        "Total kolam" -> SoftBlue
+        "Siklus aktif" -> SoftMint
+        "Total pakan" -> SoftAmber
+        else -> SoftViolet
+    }
+    Surface(modifier, color = Color.White, shape = RoundedCornerShape(19.dp), tonalElevation = 2.dp) {
+        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Surface(color = tint, shape = RoundedCornerShape(12.dp)) {
+                Icon(icon, null, tint = accent, modifier = Modifier.padding(9.dp).size(21.dp))
+            }
+            Text(value, color = DeepTeal, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Text(title, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Surface(color = tint, shape = RoundedCornerShape(50)) {
+                Spacer(Modifier.width(28.dp).height(3.dp))
+            }
         }
     }
 }
