@@ -687,7 +687,7 @@ private fun CycleDialog(pondName: String, onDismiss: () -> Unit, onSave: (String
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: () -> Unit, onSave: (String, String, Double, String) -> Unit) {
-    val types = listOf("Pakan", "Stok Pakan Masuk", "Stok Awal Pakan", "Anco", "Sampling", "Mortalitas", "Perlakuan - Probiotik", "Perlakuan - Obat", "Perlakuan - Mineral", "DO", "pH", "Suhu", "Salinitas", "Panen", "Panen Parsial", "Panen Akhir", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya", "Pendapatan - Penjualan")
+    val types = listOf("Pakan", "Stok Pakan Masuk", "Stok Awal Pakan", "Anco", "Sampling", "Mortalitas", "Perlakuan - Probiotik", "Perlakuan - Obat", "Perlakuan - Mineral", "DO", "pH", "Suhu", "Salinitas", "Panen", "Panen Parsial", "Panen Akhir", "Biaya - Benur", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya", "Pendapatan - Penjualan")
     var type by remember(initial?.id) { mutableStateOf(initial?.type?.takeIf { it in types } ?: types[0]) }
     var expanded by remember { mutableStateOf(false) }
     var date by remember(initial?.id) { mutableStateOf(initial?.date ?: LocalDate.now().toString()) }
@@ -730,6 +730,6 @@ private fun LogDialog(cycleName: String, initial: FarmLog? = null, onDismiss: ()
             Text("Jika harga/kg diisi, omzet panen dihitung otomatis: berat panen × harga/kg. Jangan masukkan omzet yang sama lagi pada catatan Pendapatan.", color = Muted, fontSize = 11.sp)
         }
         InputField("Keterangan (opsional)", note, { note = it })
-        Text("Pakan, stok masuk, anco, dan panen=kg; biaya=rupiah; sampling=MBW gram; mortalitas=ekor; perlakuan=dosis sesuai catatan produk; DO=mg/L; pH; suhu=°C; salinitas=ppt. Untuk stok awal, pilih Stok Pakan Masuk dan isi supplier/keterangan “Stok awal”.", color = Muted, fontSize = 11.sp)
+        Text("Pakan, stok masuk, anco, dan panen=kg; biaya=rupiah; sampling=MBW gram; mortalitas=ekor; perlakuan=dosis sesuai catatan produk; DO=mg/L; pH; suhu=°C; salinitas=ppt. Pembelian pakan dicatat melalui “Stok Pakan Masuk” agar jumlah kg dan biaya pembelian tercatat sekaligus. Jangan catat pembelian yang sama lagi sebagai biaya terpisah.", color = Muted, fontSize = 11.sp)
     }
 }
