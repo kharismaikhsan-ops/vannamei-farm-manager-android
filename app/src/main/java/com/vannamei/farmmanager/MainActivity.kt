@@ -128,7 +128,7 @@ private fun FarmApp(db: FarmDb) {
     val activeCycles = cycles.filter { it.status == "Aktif" }
     val activeCycle = selectedCycle?.takeIf { it.status == "Aktif" } ?: activeCycles.firstOrNull()
     val totalFeed = logs.filter { it.type == "Pakan" }.sumOf { it.value }
-    val totalCost = logs.filter { it.type == "Biaya" }.sumOf { it.value }
+    val totalCost = logs.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
     MaterialTheme(colorScheme = lightColorScheme(primary = Green, secondary = Color(0xFF72A88C), background = Color(0xFFF6F8F6), surface = Color.White)) {
         Scaffold(
             containerColor = Color(0xFFF6F8F6),
@@ -298,7 +298,7 @@ private fun ReportPage(modifier: Modifier, cycles: List<Cycle>, logs: List<FarmL
         items(cycles, key = { it.id }) { c ->
             val rows = logs.filter { it.cycleId == c.id }
             val feed = rows.filter { it.type == "Pakan" }.sumOf { it.value }
-            val cost = rows.filter { it.type == "Biaya" }.sumOf { it.value }
+            val cost = rows.filter { it.type.startsWith("Biaya") }.sumOf { it.value }
             val harvest = rows.filter { it.type == "Panen" }.sumOf { it.value }
             val mortality = rows.filter { it.type == "Mortalitas" }.sumOf { it.value }
             val sample = rows.filter { it.type == "Sampling" }.lastOrNull()
@@ -381,7 +381,7 @@ private fun CycleDialog(pondName: String, onDismiss: () -> Unit, onSave: (String
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LogDialog(cycleName: String, onDismiss: () -> Unit, onSave: (String, String, Double, String) -> Unit) {
-    val types = listOf("Pakan", "Biaya", "Sampling", "Mortalitas", "Panen")
+    val types = listOf("Pakan", "Biaya - Benur", "Biaya - Pakan", "Biaya - Listrik", "Biaya - Solar", "Biaya - Probiotik", "Biaya - Obat", "Biaya - Tenaga kerja", "Biaya - Perbaikan", "Biaya - Lainnya", "Sampling", "Mortalitas", "Panen", "DO", "pH", "Suhu", "Salinitas")
     var type by remember { mutableStateOf(types[0]) }; var expanded by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(LocalDate.now().toString()) }; var value by remember { mutableStateOf("") }; var note by remember { mutableStateOf("") }
     FormDialog("Catatan • $cycleName", onDismiss, { onSave(type, date, value.toDoubleOrNull() ?: 0.0, note.trim()) }, runCatching { LocalDate.parse(date) }.isSuccess && (value.toDoubleOrNull() ?: 0.0) > 0) {
@@ -392,6 +392,6 @@ private fun LogDialog(cycleName: String, onDismiss: () -> Unit, onSave: (String,
         InputField("Tanggal (YYYY-MM-DD)", date, { date = it })
         InputField("Nilai (${unitFor(type)})", value, { value = it }, true)
         InputField("Keterangan (opsional)", note, { note = it })
-        Text("Pakan=kg, Biaya=rupiah, Sampling=MBW gram, Mortalitas=ekor, Panen=kg.", color = Muted, fontSize = 11.sp)
+        Text("Pakan/panen=kg, biaya=rupiah, sampling=MBW gram, mortalitas=ekor, DO=mg/L, suhu=°C, salinitas=ppt. Catat satu nilai per entri.", color = Muted, fontSize = 11.sp)
     }
 }
