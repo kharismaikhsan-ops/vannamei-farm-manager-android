@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalContext
+import android.net.ConnectivityManager
+import android.net.Network
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
@@ -127,6 +129,16 @@ private fun FarmApp(db: FarmDb) {
     var syncStatus by remember { mutableStateOf("Belum disinkronkan") }
     val context = LocalContext.current
     LaunchedEffect(Unit) { SyncClient.sync(context, db) { syncStatus = it } }
+    val connectivityManager = remember { context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
+    DisposableEffect(connectivityManager) {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                SyncClient.sync(context.applicationContext, db) { syncStatus = it }
+            }
+        }
+        connectivityManager.registerDefaultNetworkCallback(callback)
+        onDispose { runCatching { connectivityManager.unregisterNetworkCallback(callback) } }
+    }
     val ponds = remember(refresh) { db.ponds() }
     val cycles = remember(refresh) { db.cycles() }
     val logs = remember(refresh) { db.logs() }
