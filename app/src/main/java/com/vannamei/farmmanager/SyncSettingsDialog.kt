@@ -22,6 +22,7 @@ fun SyncSettingsDialog(
     val current = remember { SyncClient.config(context) }
     var endpoint by remember { mutableStateOf(current.endpoint) }
     var token by remember { mutableStateOf(current.token) }
+    var status by remember { mutableStateOf("Belum ada pengiriman.") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Sinkronisasi Google Sheets") },
@@ -38,6 +39,7 @@ fun SyncSettingsDialog(
                     label = { Text("Token API") }, modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
+                Text(status)
             }
         },
         confirmButton = {
@@ -45,9 +47,9 @@ fun SyncSettingsDialog(
                 enabled = endpoint.startsWith("https://") && token.isNotBlank(),
                 onClick = {
                     SyncClient.saveConfig(context, endpoint, token)
-                    onStatus("Konfigurasi disimpan. Mengirim data…")
-                    SyncClient.sync(context, db, onStatus)
-                    onDismiss()
+                    status = "Konfigurasi disimpan. Mengirim data…"
+                    onStatus(status)
+                    SyncClient.sync(context, db) { result -> status = result; onStatus(result) }
                 }
             ) { Text("Simpan & sinkronkan") }
         },
