@@ -58,14 +58,30 @@ object SyncClient {
                     connectTimeout = 15000
                     readTimeout = 20000
                     doOutput = true
-                    instanceFollowRedirects = true
+                    instanceFollowRedirects = false
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 }
                 connection!!.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                val code = connection!!.responseCode
-                val stream = if (code in 200..299) connection!!.inputStream else connection!!.errorStream
-                val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (code in 200..299 && response.contains("\"success\"\\s*:\\s*true".toRegex())) {
+                var code = connection!!.responseCode
+                var stream = if (code in 200..299) connection!!.inputStream else connection!!.errorStream
+                var response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                // Apps Script ContentService commonly redirects POST responses to a one-time URL.
+                if (code in 300..399) {
+                    val redirect = connection!!.getHeaderField("Location")
+                    connection!!.disconnect()
+                    if (!redirect.isNullOrBlank()) {
+                        val follow = (URL(redirect).openConnection() as HttpURLConnection).apply {
+                            requestMethod = "GET"
+                            connectTimeout = 15000
+                            readTimeout = 20000
+                        }
+                        code = follow.responseCode
+                        val followStream = if (code in 200..299) follow.inputStream else follow.errorStream
+                        response = followStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        follow.disconnect()
+                    }
+                }
+                if (code in 200..299 && response.contains("\\"success\\"\\s*:\\s*true".toRegex())) {
                     "Sinkronisasi Google Sheets berhasil"
                 } else {
                     "Sinkronisasi gagal (HTTP $code): ${response.take(180)}"
