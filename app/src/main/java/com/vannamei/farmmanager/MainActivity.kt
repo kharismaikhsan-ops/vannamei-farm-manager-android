@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
@@ -122,6 +123,10 @@ private fun FarmApp(db: FarmDb) {
     var showPond by remember { mutableStateOf(false) }
     var showCycle by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
+    var showSyncSettings by remember { mutableStateOf(false) }
+    var syncStatus by remember { mutableStateOf("Belum disinkronkan") }
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { SyncClient.sync(context, db) { syncStatus = it } }
     val ponds = remember(refresh) { db.ponds() }
     val cycles = remember(refresh) { db.cycles() }
     val logs = remember(refresh) { db.logs() }
@@ -132,7 +137,7 @@ private fun FarmApp(db: FarmDb) {
     MaterialTheme(colorScheme = lightColorScheme(primary = Green, secondary = Color(0xFF72A88C), background = Color(0xFFF6F8F6), surface = Color.White)) {
         Scaffold(
             containerColor = Color(0xFFF6F8F6),
-            topBar = { CenterAlignedTopAppBar(title = { Text("Vannamei Farm Manager", fontWeight = FontWeight.Bold, fontSize = 17.sp) }) },
+            topBar = { CenterAlignedTopAppBar(title = { Text("Vannamei Farm Manager", fontWeight = FontWeight.Bold, fontSize = 17.sp) }, actions = { IconButton(onClick = { showSyncSettings = true }) { Icon(Icons.Default.CloudSync, contentDescription = "Sinkronisasi") } }) },
             bottomBar = {
                 NavigationBar(containerColor = Color.White) {
                     listOf("Beranda" to Icons.Default.Home, "Kolam" to Icons.Default.Water, "Catatan" to Icons.Default.EditNote, "Laporan" to Icons.Default.BarChart).forEach { (label, icon) ->
@@ -148,21 +153,22 @@ private fun FarmApp(db: FarmDb) {
         ) { padding ->
             when (tab) {
                 "Beranda" -> Dashboard(Modifier.padding(padding), ponds.size, activeCycles.size, totalFeed, totalCost, activeCycle, { tab = "Kolam"; showPond = true }, { tab = "Catatan"; if (activeCycle != null) showLog = true })
-                "Kolam" -> PondPage(Modifier.padding(padding), ponds, cycles, { selectedPond = it; showCycle = true }, { db.deletePond(it); refresh++ }, { id -> db.closeCycle(id); refresh++ })
-                "Catatan" -> LogPage(Modifier.padding(padding), cycles, logs, { selectedCycle = it }, { db.deleteLog(it); refresh++ }, { if (activeCycle != null) showLog = true })
+                "Kolam" -> PondPage(Modifier.padding(padding), ponds, cycles, { selectedPond = it; showCycle = true }, { db.deletePond(it); refresh++; SyncClient.sync(context, db) { syncStatus = it } }, { id -> db.closeCycle(id); refresh++; SyncClient.sync(context, db) { syncStatus = it } })
+                "Catatan" -> LogPage(Modifier.padding(padding), cycles, logs, { selectedCycle = it }, { db.deleteLog(it); refresh++; SyncClient.sync(context, db) { syncStatus = it } }, { if (activeCycle != null) showLog = true })
                 else -> ReportPage(Modifier.padding(padding), cycles, logs)
             }
         }
     }
-    if (showPond) PondDialog(onDismiss = { showPond = false }, onSave = { n,a,l -> db.addPond(n,a,l); refresh++; showPond = false })
+    if (showPond) PondDialog(onDismiss = { showPond = false }, onSave = { n,a,l -> db.addPond(n,a,l); refresh++; SyncClient.sync(context, db) { syncStatus = it }; showPond = false })
     if (showCycle) {
         val pond = selectedPond
-        if (pond != null) CycleDialog(pond.name, onDismiss = { showCycle = false }, onSave = { n,d,s,t -> db.addCycle(pond.id,n,d,s,t); refresh++; showCycle = false })
+        if (pond != null) CycleDialog(pond.name, onDismiss = { showCycle = false }, onSave = { n,d,s,t -> db.addCycle(pond.id,n,d,s,t); refresh++; SyncClient.sync(context, db) { syncStatus = it }; showCycle = false })
     }
     if (showLog) {
         val cycle = activeCycle
-        if (cycle != null) LogDialog(cycle.name, onDismiss = { showLog = false }, onSave = { type,date,value,note -> db.addLog(cycle.id,type,date,value,note); refresh++; showLog = false })
+        if (cycle != null) LogDialog(cycle.name, onDismiss = { showLog = false }, onSave = { type,date,value,note -> db.addLog(cycle.id,type,date,value,note); refresh++; SyncClient.sync(context, db) { syncStatus = it }; showLog = false })
     }
+    if (showSyncSettings) SyncSettingsDialog(context, db, { showSyncSettings = false }) { syncStatus = it }
 }
 
 @Composable
